@@ -12,8 +12,13 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class RoutingService {
     public record Point(double latitude,double longitude) {}
-    public record Route(double distanceKm,int etaMinutes,String source,boolean trafficAware,
-                        List<Point> points,Instant calculatedAt) {}
+    public record Route(double distanceKm,int durationSeconds,String source,boolean trafficAware,
+                        List<Point> points,Instant calculatedAt) {
+        @com.fasterxml.jackson.annotation.JsonProperty("etaMinutes")
+        public int etaMinutes() {
+            return Math.max(1,(int)Math.ceil(durationSeconds/60.0));
+        }
+    }
     private record Cache(Route route,long expires) {}
     private final RestClient client;
     private final String key;
@@ -36,7 +41,7 @@ public class RoutingService {
     }
     public Route estimate(double lat1,double lon1,double lat2,double lon2) {
         double km=distance(lat1,lon1,lat2,lon2);
-        return new Route(Math.round(km*100.0)/100.0,Math.max(1,(int)Math.ceil(km*1.3/30*60)),
+        return new Route(Math.round(km*100.0)/100.0,(int)Math.ceil(km*1.3/30*3600),
             "DISTANCE_ESTIMATE",false,List.of(new Point(lat1,lon1),new Point(lat2,lon2)),Instant.now());
     }
     public Route route(double lat1,double lon1,double lat2,double lon2) {
@@ -51,13 +56,20 @@ public class RoutingService {
                 .queryParam("routeType","fastest").queryParam("travelMode","car").build())
                 .retrieve().body(JsonNode.class);
             JsonNode route=json.path("routes").path(0), summary=route.path("summary");
-            if(!summary.has("travelTimeInSeconds") || !summary.has("lengthInMeters")) throw new IllegalStateException("No route");
+            JsonNode time=summary.path("travelTimeInSeconds"), length=summary.path("lengthInMeters");
+            if(!time.isIntegralNumber() || !time.canConvertToInt() || time.intValue()<0
+                || !length.isNumber() || !Double.isFinite(length.asDouble()) || length.asDouble()<0)
+                throw new IllegalStateException("Route has no usable travel time or distance");
             List<Point> points=new ArrayList<>();
-            for(JsonNode leg:route.path("legs")) for(JsonNode p:leg.path("points"))
-                points.add(new Point(p.path("latitude").asDouble(),p.path("longitude").asDouble()));
+            for(JsonNode leg:route.path("legs")) for(JsonNode p:leg.path("points")) {
+                JsonNode lat=p.path("latitude"),lon=p.path("longitude");
+                if(!lat.isNumber() || !lon.isNumber() || !Double.isFinite(lat.asDouble()) || !Double.isFinite(lon.asDouble())
+                    || Math.abs(lat.asDouble())>90 || Math.abs(lon.asDouble())>180)
+                    throw new IllegalStateException("Invalid coordinates in route");
+                points.add(new Point(lat.asDouble(),lon.asDouble()));
+            }
             if(points.size()<2) throw new IllegalStateException("No geometry");
-            Route result=new Route(summary.path("lengthInMeters").asDouble()/1000,
-                Math.max(1,(int)Math.ceil(summary.path("travelTimeInSeconds").asDouble()/60)),
+            Route result=new Route(length.asDouble()/1000,time.intValue(),
                 "TOMTOM_TRAFFIC",true,List.copyOf(points),Instant.now());
             if(cache.size()>1000) cache.clear();
             cache.put(coordinates,new Cache(result,now+45000));

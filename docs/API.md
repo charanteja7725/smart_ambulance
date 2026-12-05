@@ -15,7 +15,7 @@ Same origin as the UI. Authentication uses an HttpOnly `JSESSIONID` cookie. Befo
 | GET `/api/requests/{id}` | Scoped | Request and event history |
 | POST `/api/requests/{id}/status` | Scoped | `{status}` with state/role validation |
 | POST `/api/requests/{id}/ready` | Assigned hospital / Admin | Acknowledge readiness |
-| GET `/api/requests/{id}/route` | Scoped | Provider route or labelled estimate |
+| GET `/api/requests/{id}/route` | Participants of an active trip | Traffic route or labelled estimate. Returns 409 once tracking ends. |
 | POST `/api/admin/dispatch` | Admin | Retry waiting queue |
 | PUT `/api/driver/location` | Driver | Own `{latitude,longitude}` |
 | PUT `/api/driver/availability` | Driver | Own `{status: AVAILABLE or OFFLINE}` |

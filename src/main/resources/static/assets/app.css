@@ -1243,8 +1243,7 @@ dialog::backdrop {
   .nav-caption,
   .nav-item > span,
   .project-badge,
-  .profile > div:not(.avatar),
-  .profile > button {
+  .profile > div {
     display: none;
   }
   .sidebar nav {
@@ -1260,6 +1259,9 @@ dialog::backdrop {
   }
   .profile {
     justify-content: center;
+  }
+  .profile > button {
+    margin: 0;
   }
   .overview-grid {
     grid-template-columns: 1.5fr 1fr;

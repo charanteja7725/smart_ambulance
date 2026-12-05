@@ -20,6 +20,7 @@ class RoutingServiceTest {
         RoutingService service=new RoutingService(builder.build(),"fixture-key");
         var r=service.route(14.91,79.99,14.92,80);
         assertThat(r.trafficAware()).isTrue();assertThat(r.etaMinutes()).isEqualTo(6);
+        assertThat(r.durationSeconds()).isEqualTo(301);
         assertThat(r.distanceKm()).isEqualTo(2.5);assertThat(r.points()).hasSize(2);
         assertThat(service.route(14.91,79.99,14.92,80)).isSameAs(r);server.verify();
     }

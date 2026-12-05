@@ -53,7 +53,7 @@ Demo data survives restarts in `data/`. To reset **only disposable demo data**, 
 
 - User registration, password hashing, session login/logout, CSRF protection and authorization on the server.
 - User request submission, caller-reported urgency, pickup coordinates, notes and idempotency.
-- Dispatch queue ordered by reported urgency and arrival time; nearest available vehicle comparison with recent GPS and a 40 km radius.
+- Dispatch ranks waiting cases by reported urgency and arrival time. When a vehicle becomes available or a hospital reopens beds, dispatch checks the queue automatically.
 - Atomic ambulance assignment and bed reservation; simultaneous requests cannot claim the same vehicle.
 - Driver acceptance, response, pickup, hospital transfer and handover. Invalid transitions are rejected.
 - Explicit browser GPS sharing, start/stop controls, and driver availability.
@@ -110,4 +110,4 @@ The Java workflow suite can also target MySQL by setting `TEST_DB_URL`, `TEST_DB
 - [Postman collection](docs/Smart_Ambulance.postman_collection.json)
 - [Remaining work](docs/ROADMAP.md)
 
-The report mentions trained AI and continuous live traffic optimization. This first implementation supplies the working coordination system and an honest baseline; model training/evaluation, continuous route recalculation, background notifications and real operational integrations remain follow-up work.
+The report calls for AI-assisted dispatch and traffic-aware routing. This version provides the dispatch baseline and an optional traffic provider. A project-specific ETA model and evaluation on measured trips are planned research work.

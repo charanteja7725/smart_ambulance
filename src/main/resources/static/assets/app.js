@@ -52,7 +52,17 @@ const paths = {
 };
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-let config, user, data, csrf, map, markers, routeLayer, pollTimer, toastTimer;
+let config,
+  user,
+  data,
+  csrf,
+  map,
+  markers,
+  routeLayer,
+  routeRequestId,
+  routeToHospital,
+  pollTimer,
+  toastTimer;
 let page = "overview",
   filter = "active",
   search = "",
@@ -135,11 +145,11 @@ function showAuth() {
   firstSnapshot = true;
   selectedRequest = null;
   $("#modal").close();
+  clearRoute();
   if (map) {
     map.remove();
     map = null;
     markers = null;
-    routeLayer = null;
   }
   $("#app-screen").hidden = true;
   $("#auth-screen").hidden = false;
@@ -348,17 +358,14 @@ function navigate(next) {
   $("#stats").hidden = !overview;
   $("#requests-panel").hidden = !(overview || requests);
   $("#directory-panel").hidden = overview || requests;
-  $("#page-eyebrow").textContent = overview
-    ? "THE BIG PICTURE"
-    : "YOUR COORDINATION WORKSPACE";
   const titles = {
     overview:
       user.role === "DRIVER"
-        ? "Ready for the next response."
+        ? "My ambulance assignments"
         : user.role === "HOSPITAL"
-          ? "Prepare for every arrival."
+          ? "Incoming patients"
           : user.role === "USER"
-            ? "Care starts with a connection."
+            ? "My ambulance requests"
             : "Response overview",
     requests: label,
     ambulances: "Your response fleet",
@@ -431,6 +438,28 @@ function renderStats() {
         "↗",
       ],
     ];
+  } else if (user.role === "USER") {
+    metrics = [
+      ["Active requests", active.length, "Your current requests", "↗"],
+      [
+        "Ambulance assigned",
+        active.filter((r) => r.ambulanceId).length,
+        "Crews responding to you",
+        "+",
+      ],
+      [
+        "Hospital ready",
+        active.filter((r) => r.hospitalReady).length,
+        "Acknowledged by the receiving team",
+        "✓",
+      ],
+      [
+        "Completed requests",
+        data.requests.filter((r) => r.status === "COMPLETED").length,
+        "Past handovers",
+        "✓",
+      ],
+    ];
   } else
     metrics = [
       ["Active requests", active.length, "Responses in progress", "↗"],
@@ -479,12 +508,12 @@ function renderDesk() {
   const active = data.requests.filter((r) => !closed(r));
   const waiting = active.filter((r) => r.status === "REQUESTED");
   let title = waiting.length
-    ? "A request needs a response."
+    ? "Waiting for dispatch"
     : active.length
-      ? "Care is in motion."
-      : "Your workspace is ready.";
+      ? "Latest active request"
+      : "No active requests";
   let description = waiting.length
-    ? "Review fleet availability and hospital capacity, then retry the waiting queue."
+    ? "Dispatch checks the queue automatically when a vehicle or a hospital bed becomes available."
     : active.length
       ? "Open the latest request to see its crew, destination and progress."
       : "New requests will appear here as your network starts responding.";
@@ -494,7 +523,7 @@ function renderDesk() {
       "Create a project request and follow its response from one place.";
   }
   $("#coordination-body").innerHTML =
-    `<div class="desk-card"><span class="eyebrow">${waiting.length ? "ATTENTION NEEDED" : "NEXT UP"}</span><h3>${title}</h3><p>${description}</p>${active.length ? `<button class="btn btn-primary btn-sm" data-open="${active[0].id}">View latest request →</button>` : user.role === "USER" ? '<button class="btn btn-primary btn-sm" data-action="request">Create a request →</button>' : ""}</div><div class="desk-item"><span class="mini-icon">+</span><div><strong>Hospital network</strong><small>Facilities accepting patients</small></div><span>${data.hospitals.filter((h) => h.accepting && h.availableBeds > 0).length} / ${data.hospitals.length}</span></div><div class="desk-item"><span class="mini-icon">⌁</span><div><strong>${config.routingConfigured ? "Traffic routing configured" : "Distance estimate mode"}</strong><small>${config.routingConfigured ? "Provider availability checked per route" : "No live traffic data connected"}</small></div><span>${config.routingConfigured ? "●" : "○"}</span></div><div class="desk-item"><span class="mini-icon">◷</span><div><strong>Automatic updates</strong><small>Refreshes while this page is open</small></div><span>5 sec</span></div>`;
+    `<div class="desk-card"><h3>${title}</h3><p>${description}</p>${active.length ? `<button class="btn btn-primary btn-sm" data-open="${(waiting[0] || active[0]).id}">${waiting.length ? "View waiting request" : "View latest request"} →</button>` : user.role === "USER" ? '<button class="btn btn-primary btn-sm" data-action="request">Create a request →</button>' : ""}</div><div class="desk-item"><span class="mini-icon">+</span><div><strong>Hospital network</strong><small>Facilities accepting patients</small></div><span>${data.hospitals.filter((h) => h.accepting && h.availableBeds > 0).length} / ${data.hospitals.length}</span></div><div class="desk-item"><span class="mini-icon">⌁</span><div><strong>${config.routingConfigured ? "Traffic routing configured" : "Distance estimate mode"}</strong><small>${config.routingConfigured ? "Provider availability checked per route" : "No live traffic data connected"}</small></div><span>${config.routingConfigured ? "●" : "○"}</span></div><div class="desk-item"><span class="mini-icon">◷</span><div><strong>Automatic updates</strong><small>Refreshes while this page is open</small></div><span>5 sec</span></div>`;
 }
 function statusBadge(r) {
   return `<span class="badge-status ${r.status.toLowerCase()}">${pretty(r.status)}</span>`;
@@ -510,7 +539,7 @@ function renderRequests() {
         (filter === "active" && !closed(r)) ||
         (filter === "waiting" && r.status === "REQUESTED") ||
         (filter === "closed" && closed(r))) &&
-      `${r.id} ${r.patientName} ${r.address} ${r.ambulanceCode || ""}`
+      `REQ-${String(r.id).padStart(4, "0")} ${r.patientName} ${r.address} ${r.ambulanceCode || ""}`
         .toLowerCase()
         .includes(search),
   );
@@ -545,6 +574,16 @@ function initMap() {
 }
 function updateMap() {
   if (!map || !data) return;
+  if (
+    routeLayer &&
+    !data.requests.some(
+      (r) =>
+        r.id === routeRequestId &&
+        !closed(r) &&
+        (r.status === "TRANSPORTING") === routeToHospital,
+    )
+  )
+    clearRoute();
   markers.clearLayers();
   const add = (lat, lon, type, title, detail) => {
     const icon = L.divIcon({
@@ -586,13 +625,22 @@ function fitMap() {
     map.fitBounds(markers.getBounds(), { padding: [35, 35], maxZoom: 14 });
 }
 $("#fit-map").onclick = fitMap;
+function clearRoute() {
+  if (map && routeLayer) map.removeLayer(routeLayer);
+  routeLayer = null;
+  routeRequestId = null;
+  $("#map-subtitle").textContent = "Ambulance and hospital locations";
+}
 async function showRoute(id) {
   try {
     const route = await api(`/requests/${id}/route`);
     $("#modal").close();
     navigate("overview");
     initMap();
-    if (routeLayer) map.removeLayer(routeLayer);
+    clearRoute();
+    routeRequestId = id;
+    routeToHospital =
+      data.requests.find((r) => r.id === id)?.status === "TRANSPORTING";
     routeLayer = L.polyline(
       route.points.map((p) => [p.latitude, p.longitude]),
       {

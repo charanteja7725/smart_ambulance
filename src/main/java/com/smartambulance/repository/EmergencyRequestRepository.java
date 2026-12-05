@@ -1,11 +1,18 @@
 package com.smartambulance.repository;
 
 import com.smartambulance.model.EmergencyRequest;
+import com.smartambulance.model.Types.Status;
 import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 
 public interface EmergencyRequestRepository extends JpaRepository<EmergencyRequest, Long> {
-    java.util.Optional<EmergencyRequest> findByRequesterIdAndClientToken(Long requesterId, String token);
-    java.util.List<EmergencyRequest> findAllByOrderByCreatedAtDesc();
-    java.util.List<EmergencyRequest> findByStatus(com.smartambulance.model.Types.Status status);
-    boolean existsByHospitalIdAndStatusIn(Long hospitalId, java.util.Collection<com.smartambulance.model.Types.Status> statuses);
+    Optional<EmergencyRequest> findByRequesterIdAndClientToken(Long requesterId, String token);
+    List<EmergencyRequest> findAllByOrderByCreatedAtDesc();
+    List<EmergencyRequest> findByRequesterIdOrderByCreatedAtDesc(Long requesterId);
+    List<EmergencyRequest> findByDriverIdOrderByCreatedAtDesc(Long driverId);
+    List<EmergencyRequest> findByHospitalIdOrderByCreatedAtDesc(Long hospitalId);
+    List<EmergencyRequest> findByStatus(Status status);
+    boolean existsByRequesterIdAndStatusNotIn(Long requesterId, Collection<Status> statuses);
 }

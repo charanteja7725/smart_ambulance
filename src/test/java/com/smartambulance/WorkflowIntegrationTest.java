@@ -70,6 +70,8 @@ class WorkflowIntegrationTest {
         assertThat(requests.findById(r.id).orElseThrow().hospitalReady).isTrue();
         mvc.perform(get("/api/requests/"+r.id).with(user(caller.email).roles("USER")))
             .andExpect(jsonPath("$.events.length()").value(8));
+        mvc.perform(get("/api/requests/"+r.id+"/route").with(user(caller.email).roles("USER")))
+            .andExpect(status().isConflict());
     }
     @Test void otherUserCannotReadOrChangeRequestOrSeeItsLocation() throws Exception {
         EmergencyRequest r=create();
@@ -120,9 +122,32 @@ class WorkflowIntegrationTest {
         ambulance.status=Availability.OFFLINE;ambulance=ambulances.save(ambulance);
         var routine=input();var first=dispatch.create(new Inputs.Request(routine.clientToken(),routine.patientName(),routine.phone(),routine.address(),routine.notes(),Urgency.ROUTINE,routine.latitude(),routine.longitude()),caller);
         var critical=input();var second=dispatch.create(new Inputs.Request(critical.clientToken(),critical.patientName(),critical.phone(),critical.address(),critical.notes(),Urgency.CRITICAL,critical.latitude(),critical.longitude()),other);
-        ambulance.status=Availability.AVAILABLE;ambulances.save(ambulance);dispatch.dispatchQueue(admin);
+        dispatch.availability(Availability.AVAILABLE,driver);
         assertThat(requests.findById(second.id).orElseThrow().status).isEqualTo(Status.ASSIGNED);
         assertThat(requests.findById(first.id).orElseThrow().status).isEqualTo(Status.REQUESTED);
+    }
+    @Test void reopeningAdmissionsReservesTheBedForTheWaitingRequest() {
+        operations.capacity(new Inputs.Capacity(0,false),hospitalUser);
+        EmergencyRequest waiting=create();
+        assertThat(waiting.status).isEqualTo(Status.REQUESTED);
+        operations.capacity(new Inputs.Capacity(1,true),hospitalUser);
+        assertThat(requests.findById(waiting.id).orElseThrow().status).isEqualTo(Status.ASSIGNED);
+        assertThat(hospitals.findById(hospital.id).orElseThrow().availableBeds).isZero();
+    }
+    @Test void releasedVehicleServesNextCallerAndStopsSharingWithPreviousCaller() throws Exception {
+        EmergencyRequest first=create();
+        EmergencyRequest waiting=dispatch.create(input(),other);
+        assertThat(waiting.status).isEqualTo(Status.REQUESTED);
+        dispatch.transition(first.id,Status.CANCELLED,caller);
+        EmergencyRequest assigned=requests.findById(waiting.id).orElseThrow();
+        assertThat(assigned.status).isEqualTo(Status.ASSIGNED);
+        assertThat(assigned.ambulanceId).isEqualTo(first.ambulanceId);
+        mvc.perform(get("/api/requests/"+first.id+"/route").with(user(caller.email).roles("USER")))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.points").doesNotExist());
+        mvc.perform(get("/api/dashboard").with(user(caller.email).roles("USER")))
+            .andExpect(jsonPath("$.ambulances").isEmpty());
+        mvc.perform(get("/api/requests/"+waiting.id).with(user(other.email).roles("USER")))
+            .andExpect(jsonPath("$.events[1].actor").value("Automatic dispatch"));
     }
     @Test void invalidTransitionsAndUserAdvancementAreRejected() throws Exception {
         EmergencyRequest r=create();

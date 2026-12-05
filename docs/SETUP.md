@@ -30,7 +30,7 @@ Flyway creates application tables. The bootstrap administrator is created only w
 6. Hospital opens the same incoming request and marks the team ready. Show the event history and five-second updates.
 7. Complete handover. The ambulance becomes available; the bed remains occupied.
 8. Register a new user and submit a request with fictional Kavali coordinates. Demonstrate automatic assignment or an explicit waiting state.
-9. Pause admissions or take the free vehicle offline. Create a new request and show that it remains queued. Restore resources and use **Retry waiting queue** as admin.
+9. Take all available vehicles offline or pause admissions at every nearby hospital. Submit a request as a user with no active case. Restore a vehicle and a bed, then watch the waiting case receive an assignment automatically. The admin can also select **Retry waiting queue**.
 10. Explain the current dispatch baseline honestly. Without TomTom, the dashed map segment is an estimate, not a road route or trained AI output.
 
 ## Mobile GPS

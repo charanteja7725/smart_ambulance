@@ -44,7 +44,12 @@ public class OperationsService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> snapshot(AppUser actor) {
-        List<EmergencyRequest> visible=requests.findAllByOrderByCreatedAtDesc().stream().filter(r->dispatch.visible(r,actor)).toList();
+        List<EmergencyRequest> visible=switch(actor.role) {
+            case ADMIN -> requests.findAllByOrderByCreatedAtDesc();
+            case USER -> requests.findByRequesterIdOrderByCreatedAtDesc(actor.id);
+            case DRIVER -> requests.findByDriverIdOrderByCreatedAtDesc(actor.id);
+            case HOSPITAL -> actor.hospitalId==null ? List.of() : requests.findByHospitalIdOrderByCreatedAtDesc(actor.hospitalId);
+        };
         Set<Long> activeIds=new HashSet<>();visible.stream().filter(r->!r.status.terminal()).forEach(r->activeIds.add(r.ambulanceId));
         var fleet=ambulances.findAllByOrderByCodeAsc().stream()
             .filter(a->actor.role==Role.ADMIN || (actor.role==Role.DRIVER && a.driverId.equals(actor.id)) || activeIds.contains(a.id))
@@ -59,11 +64,14 @@ public class OperationsService {
     public Hospital hospital(Long id,Inputs.HospitalInput input) {
         dispatch.lock();Hospital h=id==null?new Hospital():hospitals.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Hospital not found"));
         h.name=input.name().strip();h.address=input.address().strip();h.latitude=input.latitude();h.longitude=input.longitude();
-        h.availableBeds=input.availableBeds();h.accepting=input.accepting();return hospitals.save(h);
+        h.availableBeds=input.availableBeds();h.accepting=input.accepting();h=hospitals.save(h);
+        if(h.accepting && h.availableBeds>0) dispatch.matchWaitingRequests();
+        return h;
     }
     public void capacity(Inputs.Capacity input,AppUser actor) {
         dispatch.lock();Hospital h=hospitals.findById(actor.hospitalId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Hospital not found"));
         h.availableBeds=input.availableBeds();h.accepting=input.accepting();
+        if(h.accepting && h.availableBeds>0) dispatch.matchWaitingRequests();
     }
     public Ambulance ambulance(Long id,Inputs.AmbulanceInput input) {
         dispatch.lock();AppUser driver=users.findById(input.driverId()).filter(u->u.role==Role.DRIVER && u.enabled)
@@ -73,7 +81,9 @@ public class OperationsService {
         a.code=input.code().strip();a.vehicleType=input.vehicleType();a.driverId=driver.id;
         a.latitude=input.latitude();a.longitude=input.longitude();a.locationUpdatedAt=Instant.now();
         if(id==null) a.status=Availability.OFFLINE;
-        return ambulances.save(a);
+        a=ambulances.save(a);
+        if(a.status==Availability.AVAILABLE) dispatch.matchWaitingRequests();
+        return a;
     }
     public void enable(Long id,boolean enabled,AppUser actor) {
         dispatch.lock();AppUser user=users.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Account not found"));

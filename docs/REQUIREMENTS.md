@@ -28,5 +28,5 @@ Source: the supplied four-page `AI_Enabled_Smart_Ambulance_Project_Report_Styled
 - Hospital capacity means **unreserved beds**. Dispatch subtracts one; cancellation restores it; completed handover leaves it occupied. Staff manually add capacity when beds become available.
 - Ambulance equipment is recorded but not used to make clinical suitability decisions.
 - Driver progress follows a strict state machine. Users cannot cancel after the crew reaches the scene.
-- Waiting cases require the dispatcher to retry when resources become available. Creating a request also attempts the queue in urgency order.
+- The queue is checked on request creation, new vehicle availability, fresh GPS from an available vehicle, hospital capacity changes and the release of an assigned vehicle. A dispatcher can also retry it manually.
 - Requests are not silently marked dispatched when resources or recent GPS are unavailable.

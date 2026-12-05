@@ -34,8 +34,8 @@ public class DispatchService {
     }
     public void lock() { jdbc.queryForObject("SELECT id FROM dispatch_mutex WHERE id=1 FOR UPDATE",Long.class); }
     private ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.CONFLICT,message); }
-    private void event(EmergencyRequest r,AppUser actor,String message) {
-        RequestEvent e=new RequestEvent();e.requestId=r.id;e.actor=actor.name;e.message=message;e.occurredAt=Instant.now();events.save(e);
+    private void event(EmergencyRequest r,String actor,String message) {
+        RequestEvent e=new RequestEvent();e.requestId=r.id;e.actor=actor;e.message=message;e.occurredAt=Instant.now();events.save(e);
     }
     public boolean visible(EmergencyRequest r,AppUser user) {
         return switch(user.role) {
@@ -55,18 +55,18 @@ public class DispatchService {
         lock();
         var existing=requests.findByRequesterIdAndClientToken(user.id,input.clientToken());
         if(existing.isPresent()) return existing.get();
-        if(user.role==Role.USER && requests.findAllByOrderByCreatedAtDesc().stream().anyMatch(r->r.requesterId.equals(user.id)&&!r.status.terminal()))
+        if(user.role==Role.USER && requests.existsByRequesterIdAndStatusNotIn(user.id,List.of(Status.COMPLETED,Status.CANCELLED)))
             throw bad("You already have an active request. Open it to track or cancel it.");
         EmergencyRequest r=new EmergencyRequest();r.clientToken=input.clientToken();r.requesterId=user.id;
         r.patientName=input.patientName().strip();r.phone=input.phone().strip();r.address=input.address().strip();r.notes=input.notes().strip();
         r.urgency=input.urgency();r.latitude=input.latitude();r.longitude=input.longitude();r.status=Status.REQUESTED;
         r.createdAt=Instant.now();r.updatedAt=r.createdAt;requests.saveAndFlush(r);
-        event(r,user,"Emergency request created. Urgency is caller-reported.");
-        dispatchWaiting(user);
+        event(r,user.name,"Emergency request created. Urgency is caller-reported.");
+        matchWaitingRequests();
         return r;
     }
     private boolean fresh(Ambulance a) { return a.locationUpdatedAt.isAfter(Instant.now().minus(maxAge,ChronoUnit.MINUTES)); }
-    private void allocate(EmergencyRequest r,AppUser actor) {
+    private void allocate(EmergencyRequest r,String actor) {
         var hospital=hospitals.findAllByOrderByNameAsc().stream()
             .filter(h->h.accepting && h.availableBeds>0 && RoutingService.distance(r.latitude,r.longitude,h.latitude,h.longitude)<=radius)
             .min(Comparator.comparingDouble(h->RoutingService.distance(r.latitude,r.longitude,h.latitude,h.longitude)));
@@ -86,7 +86,7 @@ public class DispatchService {
         boolean allLive=routes.values().stream().allMatch(RoutingService.Route::trafficAware);
         if(!allLive) for(Ambulance a:candidates) routes.put(a.id,routing.estimate(a.latitude,a.longitude,r.latitude,r.longitude));
         Ambulance selected=candidates.stream().min(Comparator
-            .comparingInt((Ambulance a)->routes.get(a.id).etaMinutes())
+            .comparingInt((Ambulance a)->routes.get(a.id).durationSeconds())
             .thenComparingDouble(a->routes.get(a.id).distanceKm()).thenComparing(a->a.id)).orElseThrow();
         var best=routes.get(selected.id); Hospital h=hospital.get();
         selected.status=Availability.ASSIGNED; h.availableBeds--;
@@ -96,12 +96,14 @@ public class DispatchService {
             +" available ambulance(s). Hospital selected by distance and unreserved bed availability.";
         event(r,actor,"Assigned "+selected.code+"; reserved one incoming bed at "+h.name+".");
     }
-    private void dispatchWaiting(AppUser actor) {
+    private void dispatchWaiting(String actor) {
         requests.findByStatus(Status.REQUESTED).stream()
             .sorted(Comparator.comparingInt((EmergencyRequest r)->-r.urgency.ordinal()).thenComparing(r->r.createdAt))
             .forEach(r->allocate(r,actor));
     }
-    public void dispatchQueue(AppUser actor) { lock();dispatchWaiting(actor); }
+    /** Called after a resource change while the transaction holds the dispatch lock. */
+    void matchWaitingRequests() { dispatchWaiting("Automatic dispatch"); }
+    public void dispatchQueue(AppUser actor) { lock();dispatchWaiting(actor.name); }
     public EmergencyRequest transition(Long id,Status next,AppUser actor) {
         lock(); EmergencyRequest r=accessible(id,actor);
         if(r.status.terminal()) throw bad("This request is already closed");
@@ -123,31 +125,36 @@ public class DispatchService {
             };
             if(next!=expected) throw bad("Invalid transition from "+r.status+" to "+next);
         }
-        r.status=next;r.updatedAt=Instant.now();event(r,actor,"Status changed to "+next.name().replace('_',' ')+".");
-        if(next.terminal() && r.ambulanceId!=null) ambulances.findById(r.ambulanceId).ifPresent(a->a.status=Availability.AVAILABLE);
-        // Closing a trip releases resources. The dispatcher explicitly retries queued cases.
+        r.status=next;r.updatedAt=Instant.now();event(r,actor.name,"Status changed to "+next.name().replace('_',' ')+".");
+        if(next.terminal() && r.ambulanceId!=null) {
+            ambulances.findById(r.ambulanceId).ifPresent(a->a.status=Availability.AVAILABLE);
+            matchWaitingRequests();
+        }
         return r;
     }
     public void ready(Long id,AppUser actor) {
         lock();EmergencyRequest r=accessible(id,actor);
         if(actor.role!=Role.HOSPITAL && actor.role!=Role.ADMIN) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Hospital access required");
         if(r.hospitalId==null || r.status.terminal()) throw bad("No active incoming admission");
-        if(!r.hospitalReady) {r.hospitalReady=true;r.updatedAt=Instant.now();event(r,actor,"Hospital acknowledged the incoming patient and marked the team ready.");}
+        if(!r.hospitalReady) {r.hospitalReady=true;r.updatedAt=Instant.now();event(r,actor.name,"Hospital acknowledged the incoming patient and marked the team ready.");}
     }
     public Ambulance driverAmbulance(AppUser actor) {
         return ambulances.findByDriverId(actor.id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"No ambulance is assigned to your driver account"));
     }
     public void location(Inputs.Location p,AppUser actor) {
         lock();Ambulance a=driverAmbulance(actor);a.latitude=p.latitude();a.longitude=p.longitude();a.locationUpdatedAt=Instant.now();
+        if(a.status==Availability.AVAILABLE) matchWaitingRequests();
     }
     public void availability(Availability next,AppUser actor) {
         lock();Ambulance a=driverAmbulance(actor);
         if(a.status==Availability.ASSIGNED || next==Availability.ASSIGNED) throw bad("An assigned ambulance cannot change availability");
         if(next==Availability.AVAILABLE && !fresh(a)) throw bad("Share a recent location before going available");
         a.status=next;
+        if(next==Availability.AVAILABLE) matchWaitingRequests();
     }
     public RoutingService.Route route(Long id,AppUser actor) {
         EmergencyRequest r=accessible(id,actor);
+        if(r.status.terminal()) throw bad("Location tracking ended when this request closed");
         if(r.ambulanceId==null) throw bad("The request is waiting for an ambulance");
         Ambulance a=ambulances.findById(r.ambulanceId).orElseThrow();
         if(r.status==Status.TRANSPORTING) {
