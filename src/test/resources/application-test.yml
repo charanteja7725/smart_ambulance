@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:h2:mem:ambulance-test;MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000}
+    username: ${TEST_DB_USERNAME:sa}
+    password: ${TEST_DB_PASSWORD:}
+app:
+  demo: true
+  tomtom-api-key: ''
+  location-max-age-minutes: 15

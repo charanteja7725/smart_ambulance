@@ -1,0 +1,13 @@
+target/
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+*.log
+.idea/
+.vscode/
+*.iml
+test-results/
+playwright-report/
+artifacts/

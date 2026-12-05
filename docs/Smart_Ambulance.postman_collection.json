@@ -1,0 +1,213 @@
+{
+  "info": {
+    "name": "Smart Ambulance",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use an isolated local academic demo. Cookies are stored by Postman. Refresh CSRF after login."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "csrfToken",
+      "value": ""
+    },
+    {
+      "key": "csrfHeader",
+      "value": "X-CSRF-TOKEN"
+    },
+    {
+      "key": "requestId",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Get CSRF (also repeat AFTER login)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/auth/csrf"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const d=pm.response.json();",
+              "pm.collectionVariables.set(\"csrfToken\",d.token);",
+              "pm.collectionVariables.set(\"csrfHeader\",d.headerName);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Login (demo user)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/auth/login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "email",
+              "value": "user@demo.local",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "DemoPass123!",
+              "type": "text"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Dashboard",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/dashboard"
+      }
+    },
+    {
+      "name": "4. Create request (new user, or close existing demo request first)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/requests",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"clientToken\": \"{{$guid}}\",\n  \"patientName\": \"Postman Demo\",\n  \"phone\": \"9999999999\",\n  \"address\": \"Fictional Kavali pickup\",\n  \"notes\": \"Project demonstration only\",\n  \"urgency\": \"URGENT\",\n  \"latitude\": 14.9128,\n  \"longitude\": 79.9927\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if(pm.response.code===201) pm.collectionVariables.set(\"requestId\",pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Request details",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/requests/{{requestId}}"
+      }
+    },
+    {
+      "name": "6. Route snapshot",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/requests/{{requestId}}/route"
+      }
+    },
+    {
+      "name": "Driver: accept assignment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/requests/{{requestId}}/status",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACCEPTED\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Driver: GPS update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/driver/location",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"latitude\": 14.914,\n  \"longitude\": 79.992\n}"
+        }
+      }
+    },
+    {
+      "name": "Hospital: acknowledge readiness",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/requests/{{requestId}}/ready"
+      }
+    },
+    {
+      "name": "Admin: retry waiting queue",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/admin/dispatch"
+      }
+    },
+    {
+      "name": "Logout",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "{{csrfHeader}}",
+            "value": "{{csrfToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/auth/logout"
+      }
+    }
+  ]
+}

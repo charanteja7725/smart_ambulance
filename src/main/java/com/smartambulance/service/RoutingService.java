@@ -1,0 +1,73 @@
+package com.smartambulance.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Service
+public class RoutingService {
+    public record Point(double latitude,double longitude) {}
+    public record Route(double distanceKm,int etaMinutes,String source,boolean trafficAware,
+                        List<Point> points,Instant calculatedAt) {}
+    private record Cache(Route route,long expires) {}
+    private final RestClient client;
+    private final String key;
+    private final Map<String,Cache> cache=new ConcurrentHashMap<>();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RoutingService(RestClient.Builder builder,@Value("${app.tomtom-api-key:}") String key) {
+        this(createClient(builder),key);
+    }
+    RoutingService(RestClient client,String key) { this.client=client;this.key=key; }
+    private static RestClient createClient(RestClient.Builder builder) {
+        SimpleClientHttpRequestFactory factory=new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000); factory.setReadTimeout(3000);
+        return builder.requestFactory(factory).baseUrl("https://api.tomtom.com").build();
+    }
+    public static double distance(double lat1,double lon1,double lat2,double lon2) {
+        double lat=Math.toRadians(lat2-lat1),lon=Math.toRadians(lon2-lon1);
+        double a=Math.pow(Math.sin(lat/2),2)+Math.cos(Math.toRadians(lat1))*Math.cos(Math.toRadians(lat2))*Math.pow(Math.sin(lon/2),2);
+        return 6371*2*Math.atan2(Math.sqrt(Math.min(1,a)),Math.sqrt(Math.max(0,1-a)));
+    }
+    public Route estimate(double lat1,double lon1,double lat2,double lon2) {
+        double km=distance(lat1,lon1,lat2,lon2);
+        return new Route(Math.round(km*100.0)/100.0,Math.max(1,(int)Math.ceil(km*1.3/30*60)),
+            "DISTANCE_ESTIMATE",false,List.of(new Point(lat1,lon1),new Point(lat2,lon2)),Instant.now());
+    }
+    public Route route(double lat1,double lon1,double lat2,double lon2) {
+        if(key.isBlank()) return estimate(lat1,lon1,lat2,lon2);
+        String coordinates=String.format(Locale.ROOT,"%.5f,%.5f:%.5f,%.5f",lat1,lon1,lat2,lon2);
+        long now=System.currentTimeMillis();
+        Cache hit=cache.get(coordinates);
+        if(hit!=null && hit.expires()>now) return hit.route();
+        try {
+            JsonNode json=client.get().uri(b->b.path("/routing/1/calculateRoute/"+coordinates+"/json")
+                .queryParam("key",key).queryParam("traffic",true).queryParam("departAt","now")
+                .queryParam("routeType","fastest").queryParam("travelMode","car").build())
+                .retrieve().body(JsonNode.class);
+            JsonNode route=json.path("routes").path(0), summary=route.path("summary");
+            if(!summary.has("travelTimeInSeconds") || !summary.has("lengthInMeters")) throw new IllegalStateException("No route");
+            List<Point> points=new ArrayList<>();
+            for(JsonNode leg:route.path("legs")) for(JsonNode p:leg.path("points"))
+                points.add(new Point(p.path("latitude").asDouble(),p.path("longitude").asDouble()));
+            if(points.size()<2) throw new IllegalStateException("No geometry");
+            Route result=new Route(summary.path("lengthInMeters").asDouble()/1000,
+                Math.max(1,(int)Math.ceil(summary.path("travelTimeInSeconds").asDouble()/60)),
+                "TOMTOM_TRAFFIC",true,List.copyOf(points),Instant.now());
+            if(cache.size()>1000) cache.clear();
+            cache.put(coordinates,new Cache(result,now+45000));
+            return result;
+        } catch(Exception ignored) {
+            // Never log provider URLs/exceptions: their query string contains a credential.
+            Route fallback=estimate(lat1,lon1,lat2,lon2);
+            if(cache.size()>1000) cache.clear();
+            cache.put(coordinates,new Cache(fallback,now+30000));
+            return fallback;
+        }
+    }
+}
