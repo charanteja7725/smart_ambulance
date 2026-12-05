@@ -172,6 +172,7 @@ async function api(url, options = {}) {
 }
 function showAuth() {
   clearInterval(pollTimer);
+  mapSnapshot = null;
   navigationId = null;
   stopGps();
   user = null;
@@ -628,7 +629,7 @@ function renderDesk() {
   }
   const button = target || user.role === "USER" ? `<button class="btn btn-primary btn-sm" ${target ? `data-open="${target.id}"` : 'data-action="request"'}>${action}${icon("arrow")}</button>` : "";
   const facilities = data.hospitals.filter((h) => h.accepting && h.availableBeds > 0).length;
-  const routes = googleMode ? "Google traffic on route previews" : config.routingConfigured ? "Traffic checked per route" : "Distance estimates";
+  const routes = googleMode ? "Google Maps previews · traffic checked per dispatch" : config.routingConfigured ? "Traffic checked per route" : "Distance estimates";
   setMarkup($("#coordination-body"), `<div class="desk-card"><h3>${esc(title)}</h3><p>${esc(description)}</p>${button}</div>
     <div class="desk-item"><span class="desk-icon">${icon("hospitals")}</span><div><strong>Receiving hospitals</strong><small>Accepting patients with beds</small></div><span class="desk-value">${facilities} / ${data.hospitals.length}</span></div>
     <div class="desk-item"><span class="desk-icon">${icon("route")}</span><div><strong>Route information</strong><small>${routes}</small></div></div>`);
@@ -775,7 +776,7 @@ async function showLeafletRoute(id) {
     ).addTo(map);
     map.fitBounds(routeLayer.getBounds(), { padding: [35, 35], maxZoom: 15 });
     $("#map-subtitle").textContent =
-      `${route.etaMinutes} min · ${route.trafficAware ? "Traffic route © TomTom" : "Straight-line estimate, not road directions"} · ${new Date(route.calculatedAt).toLocaleTimeString()}`;
+      `${route.etaMinutes} min · ${route.trafficAware ? (route.source === "GOOGLE_TRAFFIC" ? "Google traffic road route" : "Traffic route © TomTom") : "Straight-line estimate, not road directions"} · ${new Date(route.calculatedAt).toLocaleTimeString()}`;
     toast(
       route.trafficAware
         ? "Traffic route loaded."
@@ -826,8 +827,17 @@ async function initMap() {
   $("#map-status").classList.remove("map-error");
   updateMap(); fitMap();
 }
+let mapSnapshot = null;
 function updateMap() {
   if (!map || !data) return;
+  const signature = JSON.stringify([
+    data.hospitals.map(h=>[h.id,h.latitude,h.longitude,h.name,h.availableBeds]),
+    data.ambulances.map(a=>[a.id,a.latitude,a.longitude,a.code,a.status,a.locationUpdatedAt]),
+    data.requests.filter(r=>!closed(r)).map(r=>[r.id,r.latitude,r.longitude,r.status])
+  ]);
+  const routeInvalid = routeLayer && !data.requests.some(r=>r.id===routeRequestId && !closed(r) && (r.status==="TRANSPORTING")===routeToHospital);
+  if (mapSnapshot?.map===map && mapSnapshot.signature===signature && !routeInvalid) return;
+  mapSnapshot={map,signature};
   if (!googleMode) return updateLeaflet();
   if (routeLayer && !data.requests.some(r=>r.id===routeRequestId && !closed(r) && (r.status==="TRANSPORTING")===routeToHospital)) clearRoute();
   markers.forEach(m=>m.setMap(null)); markers=[];
@@ -901,7 +911,8 @@ function renderNavigation() {
   panel.hidden=false;
   const status=e.r.status, next=nextStatus[status];
   const action=next && ["ADMIN","DRIVER"].includes(user.role)?'<button class="btn btn-primary btn-sm" data-transition="'+next+'" data-id="'+navigationId+'">'+esc(nextLabel[next])+'</button>':"";
-  panel.innerHTML='<strong>'+esc(e.stage)+'</strong><p class="muted mb-2">1. Patient pickup → 2. Assigned receiving hospital · '+esc(pretty(status))+'</p><div class="d-flex flex-wrap gap-2">'+action+'<button class="btn btn-light btn-sm" data-external-nav="1">Open Google Maps navigation ↗</button><button class="btn btn-light btn-sm" data-stop-nav="1">Stop directions</button></div><small class="muted">Use Google Maps on your phone for turn-by-turn voice guidance. Confirm arrival and transfer manually.</small>';
+  const markup='<strong>'+esc(e.stage)+'</strong><p class="muted mb-2">1. Patient pickup → 2. Assigned receiving hospital · '+esc(pretty(status))+'</p><div class="d-flex flex-wrap gap-2">'+action+'<button class="btn btn-light btn-sm" data-external-nav="1">Open Google Maps navigation ↗</button><button class="btn btn-light btn-sm" data-stop-nav="1">Stop directions</button></div><small class="muted">Use Google Maps on your phone for turn-by-turn voice guidance. Confirm arrival and transfer manually.</small>';
+  setMarkup(panel, markup);
 }
 function openExternalNavigation() {
   const e=navigationEndpoints(navigationId);
@@ -970,7 +981,7 @@ async function openDetail(id, focus = true) {
         <div><small>Patient</small><strong>${esc(r.patientName)}</strong></div><div><small>Contact number</small><strong>${esc(r.phone)}</strong></div>
         <div class="detail-wide"><small>Pickup location</small><p>${esc(r.address)}<br>${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}</p></div>
         <div><small>Ambulance</small><strong>${esc(r.ambulanceCode || "Awaiting assignment")}</strong></div><div><small>Receiving hospital</small><strong>${esc(r.hospitalName || "Pending")}</strong></div>
-        <div><small>Travel estimate at dispatch</small><strong>${r.etaMinutes == null ? "Pending" : r.etaMinutes + " minutes"}</strong>${r.etaMinutes != null ? `<p>${r.routeSource === "TOMTOM_TRAFFIC" ? "Traffic-aware estimate" : "Distance estimate"}</p>` : ""}</div>
+        <div><small>Travel estimate at dispatch</small><strong>${r.etaMinutes == null ? "Pending" : r.etaMinutes + " minutes"}</strong>${r.etaMinutes != null ? `<p>${r.routeSource === "GOOGLE_TRAFFIC" ? "Google traffic-aware estimate" : r.routeSource === "TOMTOM_TRAFFIC" ? "TomTom traffic-aware estimate" : "Distance estimate"}</p>` : ""}</div>
         <div><small>Hospital preparation</small><strong>${r.hospitalReady ? "Team ready" : r.hospitalId ? "Awaiting acknowledgement" : "Pending assignment"}</strong></div>
         <div class="detail-wide"><small>Caller notes</small><p>${esc(r.notes || "No notes provided.")}</p></div>
       </div>${r.dispatchReason ? `<div class="form-hint">${esc(r.dispatchReason)}</div>` : ""}
