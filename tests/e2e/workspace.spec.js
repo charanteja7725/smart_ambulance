@@ -105,3 +105,76 @@ test("new user registers and submits a real API request on mobile", async ({
   expect(overflow).toBe(false);
   await expect(page.locator('[data-page="users"]')).toHaveCount(0);
 });
+
+test("account guide and signup explain access and support keyboard use", async ({page}) => {
+  await page.goto("/");
+  await page.setViewportSize({width: 320, height: 760});
+  await expect(page.locator("#auth-title")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const guide = page.getByRole("button", {name: "Account guide"});
+  await guide.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", {name: "Account guide"});
+  await expect(dialog).toContainText("vehicle assignment");
+  await expect(dialog).toContainText("linked to your hospital");
+  await page.keyboard.press("Escape");
+  await expect(guide).toBeFocused();
+  await page.getByRole("button", {name: "Create user account", exact: true}).click();
+  await expect(page.getByLabel("Full name")).toBeVisible();
+  await expect(page.locator("#password-hint")).toBeVisible();
+  const password = page.getByLabel("Password", {exact: true});
+  await password.fill("example-only");
+  await page.getByRole("button", {name: "Show password"}).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", {name: "Hide password"}).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await expect(password).toHaveValue("example-only");
+});
+
+test("mobile requests, labelled menu and browser history remain usable", async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  await login(page, "driver");
+  await expect(page.getByRole("button", {name: "Open trip"})).toBeInViewport();
+  const menu = page.getByRole("button", {name: "Open menu"});
+  await menu.click();
+  const drawer = page.getByRole("dialog", {name: "Workspace menu"});
+  await expect(drawer.getByRole("link", {name: "My assignments"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await drawer.getByRole("link", {name: "My assignments"}).click();
+  await expect(page).toHaveURL(/#\/requests$/);
+  await expect(drawer).not.toBeVisible();
+  await expect(page.locator("#page-title")).toBeFocused();
+  const row = page.locator("#request-rows tr").first();
+  await expect(row.locator('[data-label="Hospital"]')).toBeVisible();
+  await row.getByRole("button", {name: /Open request/}).click();
+  await expect(page.locator(".trip-progress [aria-current=step]")).toBeVisible();
+  await expect(page.getByRole("group", {name: "Trip actions"})).toBeVisible();
+  await page.getByRole("button", {name: "Close dialog"}).click();
+  const search = page.getByRole("searchbox", {name: "Search requests"});
+  await search.fill("no matching patient or reference");
+  await expect(page.getByRole("heading", {name: "No matching requests"})).toBeVisible();
+  await page.getByRole("button", {name: "Clear filters"}).click();
+  await expect(row).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#page-title")).toHaveText("My assignments");
+  await page.goBack();
+  await expect(page.locator("#page-title")).toHaveText("My ambulance assignments");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("staff access form shows the correct setup for each role", async ({page}) => {
+  await login(page, "admin");
+  await page.getByRole("link", {name: "People & access"}).click();
+  await page.getByRole("button", {name: "+ Add person"}).click();
+  const role = page.getByLabel("Account role");
+  const hospital = page.getByLabel("Assigned hospital");
+  await role.selectOption("HOSPITAL");
+  await expect(hospital).toBeVisible();
+  await expect(hospital).toHaveAttribute("required", "");
+  await role.selectOption("DRIVER");
+  await expect(hospital).not.toBeVisible();
+  await expect(hospital).toBeDisabled();
+  await expect(page.locator("#role-help")).toContainText("assign the driver to a vehicle");
+});

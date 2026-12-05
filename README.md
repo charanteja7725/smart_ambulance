@@ -32,11 +32,13 @@ macOS/Linux:
 
 The first build downloads Maven and Java dependencies. Internet is also needed for background map tiles. The application still handles requests if tiles are unavailable.
 
-### Hosted presentation
+### Hosted workspace
 
-Open the [Smart Ambulance demo](https://smart-ambulance-3ruu.onrender.com) and select **Dispatch admin**, **User**, **Driver** or **Hospital**. Each new browser starts with its own fictional Kavali trip, three ambulances and three hospitals. Sign out and choose another role to follow the same trip. To present on two devices, select **Share demo** and open the copied link in a second browser. Anyone with that link can explore and change that demo’s records.
+Open the [Smart Ambulance workspace](https://smart-ambulance-3ruu.onrender.com). Select **Create user account** to submit and track your own requests. Drivers and hospital staff use **Sign in** with a staff account. The **Account guide** on the sign-in screen explains access for all four roles.
 
-The Render web service uses `SPRING_PROFILES_ACTIVE=hosted-demo` and `SESSION_COOKIE_SECURE=true`. The sample data lives in memory and resets when the service restarts or the workspace has been idle for 30 minutes. Use fictional details. The `mysql` profile is available for persistent deployments. For traffic routing, set the full server-side `TOMTOM_API_KEY` in Render’s Environment settings. An incomplete key or an unavailable provider leaves the route labelled **Distance estimate**.
+Administrators create staff accounts under **People & access → Add person**. Choose a receiving hospital for a hospital account. For drivers, create the account first and then assign the driver to a vehicle under **Ambulances**.
+
+The `mysql` profile stores workspace data in MySQL. The optional `hosted-demo` profile opens a fictional Kavali trip for each new browser and exposes role shortcuts. In that profile, **Share demo** lets a second device join the same trip. Sample records reset on restart or after 30 minutes of workspace inactivity.
 
 ### Demo accounts
 

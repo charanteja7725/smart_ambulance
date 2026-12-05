@@ -1,296 +1,165 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#087f78" />
-    <meta
-      name="description"
-      content="Smart Ambulance: a final-year emergency coordination project for dispatchers, drivers, hospitals and users."
-    />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#122d3a">
+    <meta name="description" content="Smart Ambulance connects requests, ambulance crews and receiving hospitals in one coordination workspace.">
     <title>Smart Ambulance · Emergency coordination</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css" />
-    <link rel="stylesheet" href="/assets/vendor/leaflet.css" />
-    <link rel="stylesheet" href="/assets/app.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" as="font" href="/assets/vendor/dm-sans-latin.woff2" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="/assets/vendor/leaflet.css">
+    <link rel="stylesheet" href="/assets/app.css">
     <script defer src="/assets/vendor/leaflet.js"></script>
     <script type="module" src="/assets/app.js"></script>
   </head>
   <body>
-    <div id="boot" class="boot">
-      <img src="/favicon.svg" alt="" width="44" height="44" />
+    <div id="boot" class="boot" role="status">
+      <img src="/favicon.svg" width="44" height="44" alt="">
       <p>Opening Smart Ambulance…</p>
     </div>
-    <section id="auth-screen" class="auth-screen" hidden>
-      <div class="auth-story">
-        <a class="brand" href="/"
-          ><img src="/favicon.svg" alt="" width="40" height="40" /><span
-            >smart<span class="brand-light">ambulance</span
-            ><small>EMERGENCY COORDINATION</small></span
-          ></a
-        >
-        <div class="story-body">
-          <h1>Ambulance dispatch<br />and <span>patient tracking</span></h1>
-          <p>
-            Request an ambulance, follow the crew’s location, and let the
-            receiving hospital know who is arriving.
-          </p>
+
+    <section id="auth-screen" class="auth-screen" aria-label="Account access" hidden>
+      <header class="auth-header">
+        <a class="brand" href="/" aria-label="Smart Ambulance home">
+          <img src="/favicon.svg" alt="" width="38" height="38"><span>Smart<span class="brand-light">Ambulance</span></span>
+        </a>
+        <button class="help-link" type="button" data-account-guide><span data-ui-icon="help"></span>Account guide</button>
+      </header>
+      <div class="auth-layout">
+        <div class="auth-story">
+          <img class="story-image" src="/assets/ambulance-at-hospital.webp" alt="" fetchpriority="high" width="1024" height="1280">
+          <div class="story-body">
+            <h2>Ambulance dispatch<br>and patient tracking<span>.</span></h2>
+            <p>Follow each request from pickup to hospital handover.</p>
+          </div>
         </div>
-        <div class="story-footer">
-          <span class="status-dot"></span> FINAL YEAR PROJECT
-          <span>2026 — 2027</span>
-        </div>
+        <main class="auth-panel">
+          <div class="auth-inner">
+            <h1 id="auth-title">Sign in</h1>
+            <p id="auth-subtitle" class="auth-subtitle">Open your Smart Ambulance workspace.</p>
+            <div class="auth-tabs" role="group" aria-label="Account actions">
+              <button id="signin-tab" class="selected" type="button" aria-pressed="true">Sign in</button>
+              <button id="register-tab" type="button" aria-pressed="false">Create user account</button>
+            </div>
+            <form id="auth-form">
+              <div id="name-field" class="field" hidden>
+                <label for="auth-name">Full name</label><input id="auth-name" class="form-control" maxlength="100" autocomplete="name">
+              </div>
+              <div class="field">
+                <label for="auth-email">Email address</label>
+                <input id="auth-email" class="form-control" type="email" required maxlength="180" autocomplete="username" placeholder="you@example.com">
+              </div>
+              <div class="field">
+                <label for="auth-password">Password</label>
+                <div class="password-field">
+                  <input id="auth-password" class="form-control" type="password" required maxlength="64" autocomplete="current-password">
+                  <button type="button" id="toggle-password" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+                </div>
+                <small id="password-hint" hidden>Use at least 10 characters.</small>
+              </div>
+              <div id="auth-error" class="inline-error" role="alert" hidden></div>
+              <button id="auth-submit" class="btn btn-primary auth-submit" type="submit">Sign in to workspace <span aria-hidden="true">→</span></button>
+            </form>
+            <div class="staff-help"><span data-ui-icon="users"></span><p><strong>Driver or hospital staff?</strong> Sign in with the account your project administrator created for you.</p></div>
+            <div id="demo-access" class="demo-access" hidden>
+              <h2>Explore a demo</h2>
+              <small>Choose a role to open a fictional trip.</small>
+              <div class="demo-buttons">
+                <button type="button" data-demo="user"><span data-ui-icon="person"></span>User</button>
+                <button type="button" data-demo="driver"><span data-ui-icon="ambulances"></span>Driver</button>
+                <button type="button" data-demo="hospital"><span data-ui-icon="hospitals"></span>Hospital</button>
+                <button type="button" data-demo="admin"><span data-ui-icon="overview"></span>Dispatch admin</button>
+              </div>
+            </div>
+          </div>
+        </main>
       </div>
-      <div class="auth-panel">
-        <div class="auth-inner">
-          <h2 id="auth-title">Welcome back.</h2>
-          <p class="muted" id="auth-subtitle">
-            Sign in to your coordination workspace.
-          </p>
-          <div class="auth-tabs" role="group" aria-label="Account actions">
-            <button id="signin-tab" class="selected" type="button">
-              Sign in</button
-            ><button id="register-tab" type="button">
-              Create user account
-            </button>
-          </div>
-          <form id="auth-form">
-            <div id="name-field" class="field" hidden>
-              <label for="auth-name">Full name</label
-              ><input
-                id="auth-name"
-                class="form-control"
-                maxlength="100"
-                autocomplete="name"
-              />
-            </div>
-            <div class="field">
-              <label for="auth-email">Email address</label
-              ><input
-                id="auth-email"
-                class="form-control"
-                type="email"
-                required
-                maxlength="180"
-                autocomplete="username"
-                placeholder="you@example.com"
-              />
-            </div>
-            <div class="field">
-              <label for="auth-password">Password</label
-              ><input
-                id="auth-password"
-                class="form-control"
-                type="password"
-                required
-                maxlength="64"
-                autocomplete="current-password"
-                placeholder="Your password"
-              />
-            </div>
-            <div id="auth-error" class="inline-error" role="alert" hidden></div>
-            <button
-              id="auth-submit"
-              class="btn btn-primary w-100"
-              type="submit"
-            >
-              Sign in to workspace <span aria-hidden="true">→</span>
-            </button>
-          </form>
-          <div id="demo-access" class="demo-access" hidden>
-            <div class="demo-heading">
-              <span>EXPLORE THE DEMO</span>
-            </div>
-            <div class="demo-buttons">
-              <button data-demo="admin">Dispatch admin</button
-              ><button data-demo="user">User</button
-              ><button data-demo="driver">Driver</button
-              ><button data-demo="hospital">Hospital</button>
-            </div>
-            <small>These buttons sign in to fictional demo accounts.</small>
-          </div>
-          <div class="prototype-note">
-            <b>Academic prototype</b
-            ><span
-              >This app does not contact real emergency services. Use fictional
-              patient data when demonstrating the project.</span
-            >
-          </div>
-        </div>
-      </div>
+      <footer class="auth-footer"><span>PBR VITS <span class="footer-dot">·</span> Final-year project</span><span>For demonstrations. Requests here do not reach emergency services.</span></footer>
     </section>
+
     <div id="app-screen" class="app-shell" hidden>
-      <aside class="sidebar">
-        <a class="brand" href="/"
-          ><img src="/favicon.svg" alt="" width="36" height="36" /><span
-            >smart<span class="brand-light">ambulance</span
-            ><small>EMERGENCY COORDINATION</small></span
-          ></a
-        >
-        <div class="workspace-tag">
-          <span class="status-dot"></span
-          ><span id="workspace-label">Project workspace</span>
+      <a class="skip-link" href="#main-content">Skip to workspace</a>
+      <aside class="sidebar" id="workspace-sidebar" aria-label="Workspace sidebar">
+        <div class="sidebar-head">
+          <a class="brand" href="#/overview" aria-label="Smart Ambulance overview">
+            <img src="/favicon.svg" alt="" width="36" height="36"><span>Smart<span class="brand-light">Ambulance</span></span>
+          </a>
+          <button id="drawer-close" class="drawer-close icon-button" aria-label="Close menu"><span data-ui-icon="close"></span></button>
         </div>
-        <span class="nav-caption">WORKSPACE</span>
+        <p class="nav-caption" id="workspace-label">Workspace</p>
         <nav id="navigation" aria-label="Main navigation"></nav>
         <div class="sidebar-bottom">
           <div class="profile">
-            <div id="avatar" class="avatar">SA</div>
-            <div>
-              <strong id="profile-name"></strong
-              ><small id="profile-role"></small>
-            </div>
-            <button id="logout" title="Sign out" aria-label="Sign out">
-              ↗
-            </button>
+            <div id="avatar" class="avatar" aria-hidden="true">SA</div>
+            <div><strong id="profile-name"></strong><small id="profile-role"></small></div>
           </div>
+          <button id="logout" type="button"><span data-ui-icon="logout"></span>Sign out</button>
         </div>
       </aside>
+      <dialog id="nav-drawer" aria-label="Workspace menu"></dialog>
       <div class="main-shell">
         <header class="topbar">
-          <div class="breadcrumb-text">
-            Workspace <span>/</span> <b id="breadcrumb">Overview</b>
+          <div class="topbar-start">
+            <button id="menu-toggle" class="icon-button menu-toggle" type="button" aria-label="Open menu" aria-controls="nav-drawer" aria-expanded="false"><span data-ui-icon="menu"></span></button>
+            <div class="breadcrumb-text"><span class="breadcrumb-parent">Workspace <span aria-hidden="true">/</span> </span><b id="breadcrumb">Overview</b></div>
           </div>
           <div class="topbar-right">
             <button type="button" id="share-demo" class="btn btn-light btn-sm" hidden>Share demo</button>
-            <span class="sync-label" id="sync-label"
-              ><span class="status-dot"></span>Connected</span
-            ><button
-              id="refresh"
-              class="icon-button"
-              title="Refresh workspace"
-              aria-label="Refresh workspace"
-            >
-              ↻</button
-            ><span class="topbar-chip" id="role-chip"></span>
+            <span class="sync-label" id="sync-label"><span class="status-dot"></span>Connecting</span>
+            <button id="refresh" class="icon-button" title="Refresh workspace" aria-label="Refresh workspace"><span data-ui-icon="refresh"></span></button>
           </div>
         </header>
-        <main id="main-content">
+        <main id="main-content" tabindex="-1">
           <div class="page-heading">
-            <div>
-              <h1 id="page-title">Response overview</h1>
-              <p id="page-description" class="muted">
-                A shared view of your emergency response network.
-              </p>
-            </div>
+            <div><p class="workspace-role" id="role-chip"></p><h1 id="page-title" tabindex="-1">Dispatch overview</h1><p id="page-description" class="muted"></p></div>
             <div id="page-actions" class="page-actions"></div>
           </div>
-          <div
-            id="workspace-error"
-            class="alert alert-warning"
-            role="alert"
-            hidden
-          ></div>
-          <section
-            id="stats"
-            class="stats-grid"
-            aria-label="Workspace statistics"
-          ></section>
-          <section id="context-panel" hidden></section>
-          <section id="overview" class="overview-grid">
+          <div id="workspace-error" class="inline-error" role="alert" hidden></div>
+          <section id="stats" class="stats-grid" aria-label="Workspace summary"></section>
+          <section id="context-panel" aria-label="Shift controls" hidden></section>
+          <section id="overview" class="overview-grid" aria-label="Coordination overview">
             <div class="surface map-surface">
               <div class="surface-heading">
-                <div>
-                  <h2>Response map</h2>
-                  <span id="map-subtitle" class="muted"
-                    >Ambulance and hospital locations</span
-                  >
-                </div>
-                <button id="fit-map" class="btn btn-sm btn-light">
-                  Fit map ↗
-                </button>
+                <div><h2>Response map</h2><span id="map-subtitle" class="muted">Ambulance and hospital locations</span></div>
+                <button id="fit-map" class="btn btn-sm btn-light"><span data-ui-icon="fit"></span>Fit map</button>
               </div>
               <div id="map" aria-label="Emergency response map"></div>
               <div class="map-footer">
-                <span><i class="legend-dot teal-bg"></i> Ambulance</span
-                ><span><i class="legend-dot blue-bg"></i> Hospital</span
-                ><span><i class="legend-dot orange-bg"></i> Pickup</span
-                ><span id="map-status">OpenStreetMap</span>
+                <span><i class="legend-dot teal-bg"></i>Ambulance</span><span><i class="legend-dot blue-bg"></i>Hospital</span><span><i class="legend-dot orange-bg"></i>Pickup</span><span id="map-status">OpenStreetMap</span>
               </div>
             </div>
-            <div class="surface coordination">
-              <div class="surface-heading">
-                <div>
-                  <h2>Coordination desk</h2>
-                </div>
-              </div>
+            <section class="surface coordination" aria-labelledby="desk-title">
+              <div class="surface-heading"><h2 id="desk-title">Next action</h2></div>
               <div id="coordination-body"></div>
-            </div>
+            </section>
           </section>
-          <section id="requests-panel" class="surface">
-            <div class="surface-heading">
-              <div>
-                <h2 id="requests-title">Emergency requests</h2>
-                <span class="muted"
-                  >Select a request to open its response timeline.</span
-                >
-              </div>
-              <span id="request-count" class="count-pill">0</span>
-            </div>
+          <section id="requests-panel" class="surface" aria-labelledby="requests-title">
+            <div class="surface-heading"><div class="section-count"><h2 id="requests-title">Requests</h2><span id="request-count" class="count-pill" aria-label="Matching requests">0</span></div></div>
             <div class="table-tools">
-              <div id="request-filters" class="filter-tabs">
-                <button data-filter="active" class="selected">Active</button
-                ><button data-filter="waiting">Waiting</button
-                ><button data-filter="all">All requests</button
-                ><button data-filter="closed">Closed</button>
+              <div id="request-filters" class="filter-tabs" role="group" aria-label="Filter requests">
+                <button type="button" data-filter="active" class="selected" aria-pressed="true">Active</button><button type="button" data-filter="waiting" aria-pressed="false">Waiting</button><button type="button" data-filter="closed" aria-pressed="false">Closed</button><button type="button" data-filter="all" aria-pressed="false">All</button>
               </div>
-              <input
-                id="request-search"
-                class="form-control search-input"
-                type="search"
-                placeholder="Search name or reference…"
-                aria-label="Search requests"
-              />
+              <label class="search-field"><span data-ui-icon="search"></span><span class="visually-hidden">Search requests</span><input id="request-search" class="form-control search-input" type="search" placeholder="Search requests"></label>
             </div>
-            <div class="table-responsive">
-              <table class="table request-table">
-                <thead>
-                  <tr>
-                    <th>REQUEST / PATIENT</th>
-                    <th>URGENCY</th>
-                    <th>RESPONSE</th>
-                    <th>DESTINATION</th>
-                    <th>STATUS</th>
-                    <th></th>
-                  </tr>
-                </thead>
+            <div class="table-responsive" id="request-list">
+              <table class="table request-table"><caption class="visually-hidden">Requests matching the selected filter</caption>
+                <thead><tr><th scope="col">Patient / request</th><th scope="col">Urgency</th><th scope="col">Ambulance</th><th scope="col">Hospital</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
                 <tbody id="request-rows"></tbody>
               </table>
             </div>
-            <div id="requests-empty" class="empty-state" hidden>
-              <span>✓</span>
-              <h3>No requests here</h3>
-              <p>New requests and updates will appear automatically.</p>
-            </div>
+            <div id="requests-empty" class="empty-state" hidden><span class="empty-icon" data-ui-icon="requests"></span><h3></h3><p></p><button id="empty-action" type="button" class="btn btn-light btn-sm" hidden></button></div>
           </section>
-          <section id="directory-panel" hidden></section>
-          <footer class="main-footer">
-            <span
-              >Smart Ambulance
-              <span class="muted">/ Academic prototype</span></span
-            ><span id="footer-time">Connecting…</span>
-          </footer>
+          <section id="directory-panel" aria-label="Directory" hidden></section>
+          <footer class="main-footer"><span>Smart Ambulance <span class="footer-dot">·</span> Academic project</span><span id="footer-time">Connecting…</span></footer>
         </main>
       </div>
     </div>
-    <dialog id="modal">
-      <div class="dialog-header">
-        <div>
-          <span id="modal-eyebrow" class="eyebrow teal">SMART AMBULANCE</span>
-          <h2 id="modal-title"></h2>
-        </div>
-        <button id="close-modal" class="icon-button" aria-label="Close dialog">
-          ×
-        </button>
-      </div>
+    <dialog id="modal" aria-labelledby="modal-title">
+      <div class="dialog-header"><h2 id="modal-title"></h2><button id="close-modal" class="icon-button" aria-label="Close dialog"><span data-ui-icon="close"></span></button></div>
       <div id="modal-body"></div>
     </dialog>
-    <div
-      id="toast"
-      class="toast-message"
-      role="status"
-      aria-live="polite"
-      hidden
-    ></div>
+    <div id="toast" class="toast-message" role="status" aria-live="polite" hidden></div>
   </body>
 </html>
