@@ -38,9 +38,19 @@ public class SecurityConfig {
                 .authenticationEntryPoint((req,res,e)->{res.setStatus(401);res.setContentType("application/json");res.getWriter().write("{\"message\":\"Please sign in\"}");})
                 .accessDeniedHandler((req,res,e)->{res.setStatus(403);res.setContentType("application/json");res.getWriter().write("{\"message\":\"Access denied or session expired. Refresh and try again.\"}");}))
             .headers(headers->headers.contentSecurityPolicy(csp->csp.policyDirectives(
-                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
+                "default-src 'self'; script-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self' blob:; frame-src https://*.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
             .addFilterBefore(new LoginRateLimitFilter(), LogoutFilter.class);
         demoWorkspaces.ifAvailable(store -> http.addFilterAfter(new DemoWorkspaceFilter(store), LogoutFilter.class));
         return http.build();
+    }
+}
+
+@org.springframework.web.bind.annotation.RestController
+class GoogleMapsBrowserConfig {
+    @org.springframework.beans.factory.annotation.Value("${GOOGLE_MAPS_API_KEY:}")
+    private String browserKey;
+    @org.springframework.web.bind.annotation.GetMapping("/api/maps-config")
+    java.util.Map<String,String> mapsConfig() {
+        return java.util.Map.of("key", browserKey);
     }
 }
