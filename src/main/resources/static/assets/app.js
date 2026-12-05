@@ -553,7 +553,7 @@ function renderDesk() {
       "Create a project request and follow its response from one place.";
   }
   $("#coordination-body").innerHTML =
-    `<div class="desk-card"><h3>${title}</h3><p>${description}</p>${active.length ? `<button class="btn btn-primary btn-sm" data-open="${(waiting[0] || active[0]).id}">${waiting.length ? "View waiting request" : "View latest request"} →</button>` : user.role === "USER" ? '<button class="btn btn-primary btn-sm" data-action="request">Create a request →</button>' : ""}</div><div class="desk-item"><span class="mini-icon">+</span><div><strong>Hospital network</strong><small>Facilities accepting patients</small></div><span>${data.hospitals.filter((h) => h.accepting && h.availableBeds > 0).length} / ${data.hospitals.length}</span></div><div class="desk-item"><span class="mini-icon">⌁</span><div><strong>${config.routingConfigured ? "Traffic routing configured" : "Distance estimate mode"}</strong><small>${config.routingConfigured ? "Provider availability checked per route" : "No live traffic data connected"}</small></div><span>${config.routingConfigured ? "●" : "○"}</span></div><div class="desk-item"><span class="mini-icon">◷</span><div><strong>Automatic updates</strong><small>Refreshes while this page is open</small></div><span>5 sec</span></div>`;
+    `<div class="desk-card"><h3>${title}</h3><p>${description}</p>${active.length ? `<button class="btn btn-primary btn-sm" data-open="${(waiting[0] || active[0]).id}">${waiting.length ? "View waiting request" : "View latest request"} →</button>` : user.role === "USER" ? '<button class="btn btn-primary btn-sm" data-action="request">Create a request →</button>' : ""}</div><div class="desk-item"><span class="mini-icon">+</span><div><strong>Hospital network</strong><small>Facilities accepting patients</small></div><span>${data.hospitals.filter((h) => h.accepting && h.availableBeds > 0).length} / ${data.hospitals.length}</span></div><div class="desk-item"><span class="mini-icon">⌁</span><div><strong>${googleMode ? "Google Maps routing available" : config.routingConfigured ? "Traffic routing configured" : "Distance estimate mode"}</strong><small>${googleMode ? "Google traffic checked on View route; dispatch estimate unchanged" : config.routingConfigured ? "Provider availability checked per route" : "No live traffic data connected"}</small></div><span>${config.routingConfigured ? "●" : "○"}</span></div><div class="desk-item"><span class="mini-icon">◷</span><div><strong>Automatic updates</strong><small>Refreshes while this page is open</small></div><span>5 sec</span></div>`;
 }
 function statusBadge(r) {
   return `<span class="badge-status ${r.status.toLowerCase()}">${pretty(r.status)}</span>`;
@@ -582,7 +582,7 @@ function renderRequests() {
     )
     .join("");
 }
-function initMap() {
+function initLeaflet() {
   if (map || !data || !window.L) return;
   map = L.map("map", { zoomControl: true }).setView(
     [config.defaultLatitude, config.defaultLongitude],
@@ -602,7 +602,7 @@ function initMap() {
   updateMap();
   fitMap();
 }
-function updateMap() {
+function updateLeaflet() {
   if (!map || !data) return;
   if (
     routeLayer &&
@@ -650,23 +650,23 @@ function updateMap() {
       add(r.latitude, r.longitude, "pickup", "REQ-" + r.id, "Pickup location"),
     );
 }
-function fitMap() {
+function fitLeaflet() {
   if (map && markers?.getLayers().length)
     map.fitBounds(markers.getBounds(), { padding: [35, 35], maxZoom: 14 });
 }
-$("#fit-map").onclick = fitMap;
-function clearRoute() {
+
+function clearLeafletRoute() {
   if (map && routeLayer) map.removeLayer(routeLayer);
   routeLayer = null;
   routeRequestId = null;
   $("#map-subtitle").textContent = "Ambulance and hospital locations";
 }
-async function showRoute(id) {
+async function showLeafletRoute(id) {
   try {
     const route = await api(`/requests/${id}/route`);
     $("#modal").close();
     navigate("overview");
-    initMap();
+    initLeaflet();
     clearRoute();
     routeRequestId = id;
     routeToHospital =
@@ -690,6 +690,96 @@ async function showRoute(id) {
   } catch (e) {
     toast(e.message, true);
   }
+}
+
+let googleLoading, googleMode = false, googleTraffic, googleInfo, googleRouteVersion = 0;
+async function loadGoogleMaps() {
+  if (window.google?.maps?.importLibrary) return true;
+  if (!googleLoading) googleLoading = (async () => {
+    const cfg = await api("/maps-config");
+    if (!cfg?.key) return false;
+    await new Promise((resolve,reject) => {
+      const tag=document.createElement("script");
+      window.smartMapsReady=resolve;
+      window.gm_authFailure=()=> {
+        $("#map-status").textContent="Google Maps authorization failed · check key and billing";
+        reject(new Error("Google Maps authorization failed"));
+      };
+      tag.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(cfg.key)+"&v=weekly&loading=async&callback=smartMapsReady";
+      tag.async=true; tag.onerror=reject; document.head.append(tag);
+      setTimeout(()=>reject(new Error("Google Maps load timeout")),15000);
+    });
+    await google.maps.importLibrary("maps");
+    await google.maps.importLibrary("marker");
+    return true;
+  })().catch(()=>false);
+  return googleLoading;
+}
+async function initMap() {
+  if (map || !data) return;
+  const ready=await loadGoogleMaps();
+  if (map || !data) return;
+  if (!ready) { initLeaflet(); return; }
+  googleMode=true;
+  const gm=new google.maps.Map($("#map"),{center:{lat:config.defaultLatitude,lng:config.defaultLongitude},zoom:13,mapTypeControl:true,streetViewControl:false,fullscreenControl:true});
+  gm.invalidateSize=()=>google.maps.event.trigger(gm,"resize");
+  gm.remove=()=>{ markers?.forEach(m=>m.setMap(null)); googleTraffic?.setMap(null); googleInfo?.close(); google.maps.event.clearInstanceListeners(gm); $("#map").replaceChildren(); googleMode=false; };
+  map=gm; markers=[]; googleInfo=new google.maps.InfoWindow();
+  googleTraffic=new google.maps.TrafficLayer(); googleTraffic.setMap(map);
+  $("#map-status").textContent="Google Maps · traffic layer";
+  $("#map-status").classList.remove("map-error");
+  updateMap(); fitMap();
+}
+function updateMap() {
+  if (!map || !data) return;
+  if (!googleMode) return updateLeaflet();
+  if (routeLayer && !data.requests.some(r=>r.id===routeRequestId && !closed(r) && (r.status==="TRANSPORTING")===routeToHospital)) clearRoute();
+  markers.forEach(m=>m.setMap(null)); markers=[];
+  const add=(lat,lng,type,title,detail)=>{
+    if (!Number.isFinite(lat)||!Number.isFinite(lng)) return;
+    const color={hospital:"#427bb0",ambulance:"#087f78",pickup:"#dc8431"}[type];
+    const m=new google.maps.Marker({map,position:{lat,lng},title,icon:{path:google.maps.SymbolPath.CIRCLE,scale:12,fillColor:color,fillOpacity:1,strokeColor:"#fff",strokeWeight:3},label:{text:type==="hospital"?"+":type==="pickup"?"•":"A",color:"#fff",fontWeight:"bold"}});
+    m.addListener("click",()=>{googleInfo.setContent("<strong>"+esc(title)+"</strong><br>"+esc(detail));googleInfo.open({map,anchor:m});});
+    markers.push(m);
+  };
+  data.hospitals.forEach(h=>add(h.latitude,h.longitude,"hospital",h.name,h.availableBeds+" unreserved beds"));
+  data.ambulances.forEach(a=>add(a.latitude,a.longitude,"ambulance",a.code,pretty(a.status)+" · "+fmtTime(a.locationUpdatedAt)));
+  data.requests.filter(r=>!closed(r)).forEach(r=>add(r.latitude,r.longitude,"pickup","REQ-"+r.id,"Pickup location"));
+}
+function fitMap() {
+  if (!googleMode) return fitLeaflet();
+  if (!map || !markers.length) return;
+  const bounds=new google.maps.LatLngBounds(); markers.forEach(m=>bounds.extend(m.getPosition())); map.fitBounds(bounds,35);
+}
+$("#fit-map").onclick=fitMap;
+function clearRoute() {
+  googleRouteVersion++;
+  if (!googleMode) return clearLeafletRoute();
+  if (routeLayer) routeLayer.forEach(p=>p.setMap(null));
+  routeLayer=null;routeRequestId=null;
+  $("#map-subtitle").textContent="Ambulance and hospital locations";
+}
+async function showRoute(id) {
+  try {
+    $("#modal").close(); navigate("overview"); await initMap();
+    if (!googleMode) return showLeafletRoute(id);
+    const trip=await api("/requests/"+id+"/route");
+    const points=trip.points;
+    if (!points || points.length<2) throw new Error("No route endpoints available");
+    const loc=p=>({lat:p.latitude,lng:p.longitude});
+    const origin=loc(points[0]),destination=loc(points[points.length-1]);
+    clearRoute(); const version=googleRouteVersion;
+    const {Route}=await google.maps.importLibrary("routes");
+    const result=await Route.computeRoutes({origin,destination,travelMode:"DRIVING",routingPreference:"TRAFFIC_AWARE",computeAlternativeRoutes:true,fields:["path","distanceMeters","durationMillis"]});
+    if (version!==googleRouteVersion || !googleMode || !map) return;
+    if (!result.routes?.length) throw new Error("Google returned no road route");
+    routeRequestId=id;routeToHospital=data.requests.find(r=>r.id===id)?.status==="TRANSPORTING";
+    const best=result.routes[0];const bounds=new google.maps.LatLngBounds();
+    routeLayer=result.routes.slice().reverse().map(r=>new google.maps.Polyline({map,path:r.path,strokeColor:r===best?"#1769d0":"#8394ac",strokeOpacity:r===best?1:0.65,strokeWeight:r===best?6:4,zIndex:r===best?2:1}));
+    best.path.forEach(p=>bounds.extend(p));map.fitBounds(bounds,35);
+    $("#map-subtitle").textContent=(best.distanceMeters/1000).toFixed(1)+" km · "+Math.ceil(best.durationMillis/60000)+" min · Google traffic-aware road route";
+    toast("Google road route loaded.");
+  } catch(e) { toast("Road routing unavailable: "+e.message,true); }
 }
 async function openDetail(id, focus = true) {
   try {
