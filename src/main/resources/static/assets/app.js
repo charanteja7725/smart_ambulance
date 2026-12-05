@@ -150,6 +150,7 @@ async function api(url, options = {}) {
 }
 function showAuth() {
   clearInterval(pollTimer);
+  navigationId = null;
   stopGps();
   user = null;
   data = null;
@@ -160,6 +161,7 @@ function showAuth() {
   selectedRequest = null;
   $("#modal").close();
   clearRoute();
+  if (document.querySelector("#navigation-trip")) document.querySelector("#navigation-trip").hidden=true;
   if (map) {
     map.remove();
     map = null;
@@ -362,6 +364,7 @@ async function refresh(manual = false) {
     renderDesk();
     renderDirectory();
     if (map) updateMap();
+    if (navigationId !== null) void refreshNavigation();
     if (modalType === "detail" && selectedRequest)
       await openDetail(selectedRequest, false);
     if (manual) toast("Workspace updated.");
@@ -692,6 +695,7 @@ async function showLeafletRoute(id) {
   }
 }
 
+let navigationId = null, navigationBusy = false, lastNavigationKey = "", lastNavigationAt = 0;
 let googleLoading, googleMode = false, googleTraffic, googleInfo, googleRouteVersion = 0;
 async function loadGoogleMaps() {
   if (window.google?.maps?.importLibrary) return true;
@@ -759,27 +763,79 @@ function clearRoute() {
   routeLayer=null;routeRequestId=null;
   $("#map-subtitle").textContent="Ambulance and hospital locations";
 }
-async function showRoute(id) {
+async function showRoute(id, silent = false) {
   try {
-    $("#modal").close(); navigate("overview"); await initMap();
+    if (!silent) { $("#modal").close(); navigate("overview"); } await initMap();
     if (!googleMode) return showLeafletRoute(id);
-    const trip=await api("/requests/"+id+"/route");
-    const points=trip.points;
-    if (!points || points.length<2) throw new Error("No route endpoints available");
-    const loc=p=>({lat:p.latitude,lng:p.longitude});
-    const origin=loc(points[0]),destination=loc(points[points.length-1]);
-    clearRoute(); const version=googleRouteVersion;
+    const endpoints = navigationEndpoints(id);
+    if (!endpoints) throw new Error("No route endpoints available");
+    const {origin,destination,stage} = endpoints;
+    const version=++googleRouteVersion;
     const {Route}=await google.maps.importLibrary("routes");
     const result=await Route.computeRoutes({origin,destination,travelMode:"DRIVING",routingPreference:"TRAFFIC_AWARE",computeAlternativeRoutes:true,fields:["path","distanceMeters","durationMillis"]});
     if (version!==googleRouteVersion || !googleMode || !map) return;
     if (!result.routes?.length) throw new Error("Google returned no road route");
+    if (routeLayer) routeLayer.forEach(p=>p.setMap(null));
     routeRequestId=id;routeToHospital=data.requests.find(r=>r.id===id)?.status==="TRANSPORTING";
     const best=result.routes[0];const bounds=new google.maps.LatLngBounds();
     routeLayer=result.routes.slice().reverse().map(r=>new google.maps.Polyline({map,path:r.path,strokeColor:r===best?"#1769d0":"#8394ac",strokeOpacity:r===best?1:0.65,strokeWeight:r===best?6:4,zIndex:r===best?2:1}));
-    best.path.forEach(p=>bounds.extend(p));map.fitBounds(bounds,35);
-    $("#map-subtitle").textContent=(best.distanceMeters/1000).toFixed(1)+" km · "+Math.ceil(best.durationMillis/60000)+" min · Google traffic-aware road route";
-    toast("Google road route loaded.");
-  } catch(e) { toast("Road routing unavailable: "+e.message,true); }
+    best.path.forEach(p=>bounds.extend(p));if (!silent || !lastNavigationKey) map.fitBounds(bounds,35);
+    $("#map-subtitle").textContent=stage+" · "+(best.distanceMeters/1000).toFixed(1)+" km · "+Math.ceil(best.durationMillis/60000)+" min · Google traffic-aware road route";
+    if (!silent) toast("Google road route loaded.");
+  } catch(e) { $("#map-subtitle").textContent="Road routing unavailable · use Open Google Maps"; if (!silent) toast("Road routing unavailable: "+e.message,true); }
+}
+function navigationEndpoints(id) {
+  const r=data?.requests.find(x=>x.id===id);
+  if (!r || closed(r)) return null;
+  const a=data.ambulances.find(x=>x.id===r.ambulanceId);
+  const h=data.hospitals.find(x=>x.id===r.hospitalId);
+  const transfer=r.status==="TRANSPORTING";
+  const point=x=>x && Number.isFinite(x.latitude)&&Number.isFinite(x.longitude)?{lat:x.latitude,lng:x.longitude}:null;
+  const origin=point(a),destination=point(transfer?h:r);
+  if (!origin || !destination) return null;
+  return {origin,destination,stage:transfer?"To "+h.name:"To patient pickup",transfer,r};
+}
+function navigationPanel() {
+  let panel=document.querySelector("#navigation-trip");
+  if (!panel) {
+    panel=document.createElement("div");panel.id="navigation-trip";panel.className="p-3";
+    document.querySelector("#map").insertAdjacentElement("afterend",panel);
+  }
+  return panel;
+}
+function renderNavigation() {
+  const panel=navigationPanel(), e=navigationEndpoints(navigationId);
+  if (!e) {panel.hidden=true;return;}
+  panel.hidden=false;
+  const status=e.r.status, next=nextStatus[status];
+  const action=next && ["ADMIN","DRIVER"].includes(user.role)?'<button class="btn btn-primary btn-sm" data-transition="'+next+'" data-id="'+navigationId+'">'+esc(nextLabel[next])+'</button>':"";
+  panel.innerHTML='<strong>'+esc(e.stage)+'</strong><p class="muted mb-2">1. Patient pickup → 2. Assigned receiving hospital · '+esc(pretty(status))+'</p><div class="d-flex flex-wrap gap-2">'+action+'<button class="btn btn-light btn-sm" data-external-nav="1">Open Google Maps navigation ↗</button><button class="btn btn-light btn-sm" data-stop-nav="1">Stop directions</button></div><small class="muted">Use Google Maps on your phone for turn-by-turn voice guidance. Confirm arrival and transfer manually.</small>';
+}
+function openExternalNavigation() {
+  const e=navigationEndpoints(navigationId);
+  if (!e) return;
+  const url=new URL("https://www.google.com/maps/dir/");
+  url.searchParams.set("api","1");url.searchParams.set("destination",e.destination.lat+","+e.destination.lng);
+  url.searchParams.set("travelmode","driving");url.searchParams.set("dir_action","navigate");
+  window.open(url.toString(),"_blank","noopener,noreferrer");
+}
+async function refreshNavigation(force=false) {
+  if (navigationBusy || navigationId===null || !user) return;
+  const e=navigationEndpoints(navigationId);
+  if (!e) {navigationId=null;navigationPanel().hidden=true;clearRoute();return;}
+  renderNavigation();
+  const key=[e.transfer,e.origin.lat.toFixed(4),e.origin.lng.toFixed(4),e.destination.lat,e.destination.lng].join(":");
+  const changedStage=lastNavigationKey && lastNavigationKey.split(":")[0]!==key.split(":")[0];
+  if (!force && !changedStage && (Date.now()-lastNavigationAt<30000 || key===lastNavigationKey)) return;
+  navigationBusy=true;
+  try {lastNavigationAt=Date.now();await showRoute(navigationId,!force);lastNavigationKey=key;}
+  finally {navigationBusy=false;}
+}
+async function startNavigation(id) {
+  navigationId=id;lastNavigationKey="";lastNavigationAt=0;
+  if (user.role==="DRIVER" && watchId===null) startGps();
+  await refreshNavigation(true);
+  renderNavigation();
 }
 async function openDetail(id, focus = true) {
   try {
@@ -801,7 +857,7 @@ async function openDetail(id, focus = true) {
       )
         actions += `<button class="btn btn-primary" data-ready="${id}">Mark hospital ready</button>`;
       if (r.ambulanceId)
-        actions += `<button class="btn btn-light" data-route="${id}">View route</button>`;
+        actions += `<button class="btn btn-light" data-route="${id}">View route</button>${["ADMIN","DRIVER"].includes(user.role)?`<button class="btn btn-primary" data-start-nav="${id}">Start directions →</button>`:""}`;
       if (
         (user.role === "ADMIN" && r.status !== "TRANSPORTING") ||
         (user.role === "USER" &&
@@ -1115,6 +1171,9 @@ document.addEventListener("click", async (event) => {
       await openDetail(Number(b.dataset.open));
       return;
     }
+    if (b.dataset.startNav) { await startNavigation(Number(b.dataset.startNav)); return; }
+    if (b.dataset.externalNav) { openExternalNavigation(); return; }
+    if (b.dataset.stopNav) { navigationId=null; navigationPanel().hidden=true; clearRoute(); return; }
     if (b.dataset.route) {
       await showRoute(Number(b.dataset.route));
       return;
@@ -1135,6 +1194,7 @@ document.addEventListener("click", async (event) => {
         body: { status: b.dataset.transition },
       });
       await refresh();
+      if (navigationId===Number(b.dataset.id)) await refreshNavigation(true);
       toast("Request status updated.");
       return;
     }
