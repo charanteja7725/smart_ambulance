@@ -22,6 +22,7 @@ public class RoutingService {
     private record Cache(Route route,long expires) {}
     private final RestClient client;
     private final String key;
+    @Value("${GOOGLE_ROUTES_API_KEY:${GOOGLE_MAPS_API_KEY:}}") private String googleKey = "";
     private final Map<String,Cache> cache=new ConcurrentHashMap<>();
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -32,7 +33,7 @@ public class RoutingService {
         this.client=client;
         this.key=key.contains("...") || key.contains("…") ? "" : key.strip();
     }
-    public boolean isConfigured() { return !key.isBlank(); }
+    public boolean isConfigured() { return !key.isBlank() || !googleKey.isBlank(); }
     private static RestClient createClient(RestClient.Builder builder) {
         SimpleClientHttpRequestFactory factory=new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000); factory.setReadTimeout(3000);
@@ -48,12 +49,63 @@ public class RoutingService {
         return new Route(Math.round(km*100.0)/100.0,(int)Math.ceil(km*1.3/30*3600),
             "DISTANCE_ESTIMATE",false,List.of(new Point(lat1,lon1),new Point(lat2,lon2)),Instant.now());
     }
+    private Route googleRoute(double lat1,double lon1,double lat2,double lon2) {
+        var origin=Map.of("location",Map.of("latLng",Map.of("latitude",lat1,"longitude",lon1)));
+        var destination=Map.of("location",Map.of("latLng",Map.of("latitude",lat2,"longitude",lon2)));
+        JsonNode json=client.post().uri("https://routes.googleapis.com/directions/v2:computeRoutes")
+            .header("X-Goog-Api-Key",googleKey)
+            .header("X-Goog-FieldMask","routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+            .body(Map.of("origin",origin,"destination",destination,"travelMode","DRIVE","routingPreference","TRAFFIC_AWARE"))
+            .retrieve().body(JsonNode.class);
+        JsonNode route=json.path("routes").path(0);
+        JsonNode length=route.path("distanceMeters"), duration=route.path("duration");
+        if(!length.isIntegralNumber() || length.asLong()<0 || !duration.isTextual())
+            throw new IllegalStateException("Missing route metrics");
+        double seconds=Double.parseDouble(duration.asText().replaceFirst("s$",""));
+        if(!Double.isFinite(seconds)||seconds<0||seconds>Integer.MAX_VALUE) throw new IllegalStateException("Invalid duration");
+        List<Point> points=decodePolyline(route.path("polyline").path("encodedPolyline").asText());
+        if(points.size()<2) throw new IllegalStateException("No road geometry");
+        return new Route(length.asDouble()/1000,(int)Math.ceil(seconds),"GOOGLE_TRAFFIC",true,List.copyOf(points),Instant.now());
+    }
+    static List<Point> decodePolyline(String encoded) {
+        List<Point> points=new ArrayList<>();
+        int[] index={0}; long lat=0,lon=0;
+        while(index[0]<encoded.length()) {
+            lat+=decodeDelta(encoded,index);lon+=decodeDelta(encoded,index);
+            double a=lat/1e5,b=lon/1e5;
+            if(Math.abs(a)>90||Math.abs(b)>180) throw new IllegalArgumentException("Invalid route coordinates");
+            points.add(new Point(a,b));
+        }
+        return points;
+    }
+    private static long decodeDelta(String encoded,int[] index) {
+        long result=0;int shift=0,value;
+        do {
+            if(index[0]>=encoded.length()||shift>30) throw new IllegalArgumentException("Malformed polyline");
+            value=encoded.charAt(index[0]++)-63;
+            if(value<0||value>63) throw new IllegalArgumentException("Malformed polyline");
+            result|=(long)(value&31)<<shift;shift+=5;
+        } while(value>=32);
+        return (result&1)!=0?~(result>>1):(result>>1);
+    }
     public Route route(double lat1,double lon1,double lat2,double lon2) {
-        if(key.isBlank()) return estimate(lat1,lon1,lat2,lon2);
+        if(key.isBlank() && googleKey.isBlank()) return estimate(lat1,lon1,lat2,lon2);
         String coordinates=String.format(Locale.ROOT,"%.5f,%.5f:%.5f,%.5f",lat1,lon1,lat2,lon2);
         long now=System.currentTimeMillis();
         Cache hit=cache.get(coordinates);
         if(hit!=null && hit.expires()>now) return hit.route();
+        if(!googleKey.isBlank()) {
+            try {
+                Route result=googleRoute(lat1,lon1,lat2,lon2);
+                if(cache.size()>1000) cache.clear();
+                cache.put(coordinates,new Cache(result,now+45000));
+                return result;
+            } catch(Exception ignored) {
+                // Provider credentials and patient coordinates must not appear in logs.
+            }
+        }
+        if(key.isBlank()) return estimate(lat1,lon1,lat2,lon2);
         try {
             JsonNode json=client.get().uri(b->b.path("/routing/1/calculateRoute/"+coordinates+"/json")
                 .queryParam("key",key).queryParam("traffic",true).queryParam("departAt","now")
