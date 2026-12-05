@@ -63,6 +63,7 @@ let config,
   routeToHospital,
   pollTimer,
   toastTimer;
+let demoWorkspace, demoInvitation;
 let page = "overview",
   filter = "active",
   search = "",
@@ -101,6 +102,8 @@ async function token() {
 async function api(url, options = {}) {
   const method = options.method || "GET";
   const headers = { Accept: "application/json", ...options.headers };
+  const enteringDemo = config?.hostedDemo && ["/auth/login", "/auth/register"].includes(url);
+  if (enteringDemo && demoInvitation) headers["X-Demo-Workspace"] = demoInvitation;
   if (method !== "GET") {
     if (!csrf) await token();
     headers[csrf.headerName] = csrf.token;
@@ -126,11 +129,22 @@ async function api(url, options = {}) {
     result = null;
   }
   if (!response.ok) {
+    if (enteringDemo && response.status === 410) {
+      demoInvitation = null;
+      history.replaceState(null, "", location.pathname + location.search);
+      throw new Error("This shared demo has expired. Select a role again to start a fresh trip.");
+    }
     if (response.status === 401 && user) showAuth();
     throw new Error(
       result?.message ||
         `Request failed (${response.status}). Please try again.`,
     );
+  }
+  const workspace = response.headers.get("X-Demo-Workspace");
+  if (workspace) demoWorkspace = workspace;
+  if (enteringDemo && demoInvitation) {
+    demoInvitation = null;
+    history.replaceState(null, "", location.pathname + location.search);
   }
   return result;
 }
@@ -224,6 +238,21 @@ $("#logout").onclick = async () => {
   }
 };
 $("#refresh").onclick = () => refresh(true);
+$("#share-demo").onclick = () => {
+  if (!demoWorkspace) return;
+  const url = new URL("/", location.origin);
+  url.hash = "demo=" + demoWorkspace;
+  modal("Share this demo", `<p>Open this link in another browser or on a classmate’s device and select a role. Anyone with the link can use this fictional workspace.</p><label for="demo-link">Demo link</label><input id="demo-link" class="form-control" readonly value="${esc(url.href)}"><button type="button" id="copy-demo" class="btn btn-primary mt-3">Copy link</button>`);
+  $("#copy-demo").onclick = async () => {
+    $("#demo-link").select();
+    try {
+      await navigator.clipboard.writeText(url.href);
+      toast("Demo link copied.");
+    } catch {
+      toast("The link is selected. Use your device’s copy command.");
+    }
+  };
+};
 $("#close-modal").onclick = () => $("#modal").close();
 $("#modal").addEventListener("close", () => {
   modalType = "";
@@ -272,6 +301,7 @@ async function startApp() {
   $("#auth-screen").hidden = true;
   $("#boot").hidden = true;
   $("#app-screen").hidden = false;
+  $("#share-demo").hidden = !config.hostedDemo;
   $("#profile-name").textContent = user.name;
   $("#profile-role").textContent = roleLabels[user.role];
   $("#role-chip").textContent = user.role;
@@ -1102,12 +1132,21 @@ window.addEventListener("beforeunload", stopGps);
   try {
     config = await api("/config");
     $("#demo-access").hidden = !config.demo;
+    if (config.hostedDemo) {
+      demoInvitation = /^#demo=([0-9a-f-]{36})$/i.exec(location.hash)?.[1];
+      $("#demo-access small").textContent = demoInvitation
+        ? "Choose a role to join the shared fictional trip."
+        : "Choose a role to open your own fictional trip. Use Share demo to invite a classmate.";
+    }
     try {
       user = await api("/auth/me");
     } catch {
       user = null;
     }
-    if (user) {
+    if (user && demoInvitation && demoInvitation !== demoWorkspace) {
+      await api("/auth/logout", { method: "POST" });
+      showAuth();
+    } else if (user) {
       await token();
       await startApp();
     } else showAuth();

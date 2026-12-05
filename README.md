@@ -32,9 +32,15 @@ macOS/Linux:
 
 The first build downloads Maven and Java dependencies. Internet is also needed for background map tiles. The application still handles requests if tiles are unavailable.
 
+### Hosted presentation
+
+Open the [Smart Ambulance demo](https://smart-ambulance-3ruu.onrender.com) and select **Dispatch admin**, **User**, **Driver** or **Hospital**. Each new browser starts with its own fictional Kavali trip, three ambulances and three hospitals. Sign out and choose another role to follow the same trip. To present on two devices, select **Share demo** and open the copied link in a second browser. Anyone with that link can explore and change that demo’s records.
+
+The Render web service uses `SPRING_PROFILES_ACTIVE=hosted-demo` and `SESSION_COOKIE_SECURE=true`. The sample data lives in memory and resets when the service restarts or the workspace has been idle for 30 minutes. Use fictional details. The `mysql` profile is available for persistent deployments. For traffic routing, set the full server-side `TOMTOM_API_KEY` in Render’s Environment settings. An incomplete key or an unavailable provider leaves the route labelled **Distance estimate**.
+
 ### Demo accounts
 
-All use **`DemoPass123!`**. These accounts are created **only** in the explicit demo profile, on an empty database.
+All use **`DemoPass123!`** in the local and hosted demo profiles. MySQL deployments create their own administrator.
 
 | Role | Email | Purpose |
 | --- | --- | --- |
@@ -47,7 +53,7 @@ All use **`DemoPass123!`**. These accounts are created **only** in the explicit 
 
 The seeded Kavali facilities, names and request are fictional. Use separate browser profiles/incognito windows to demonstrate several roles together. Tabs in the same browser profile share the same login cookie.
 
-Demo data survives restarts in `data/`. To reset **only disposable demo data**, stop the app and delete that directory. Do not do this to a database containing work you want to keep. Demo GPS freshness is extended to seven days so the seed can be demonstrated; MySQL uses 15 minutes.
+Local demo data survives restarts in `data/`. To reset a disposable local demo, stop the app and delete that directory. Demo GPS freshness is extended to seven days so the seed can be demonstrated. MySQL uses 15 minutes.
 
 ## What works
 

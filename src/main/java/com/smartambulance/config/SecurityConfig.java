@@ -1,6 +1,7 @@
 package com.smartambulance.config;
 
 import com.smartambulance.repository.AppUserRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -9,7 +10,7 @@ import org.springframework.security.core.userdetails.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import java.util.Locale;
 
@@ -22,7 +23,7 @@ public class SecurityConfig {
             .map(u->User.withUsername(u.email).password(u.passwordHash).roles(u.role.name()).disabled(!u.enabled).build())
             .orElseThrow(()->new UsernameNotFoundException("Invalid credentials"));
     }
-    @Bean SecurityFilterChain security(HttpSecurity http) throws Exception {
+    @Bean SecurityFilterChain security(HttpSecurity http, ObjectProvider<DemoWorkspaces> demoWorkspaces) throws Exception {
         http.csrf(csrf->csrf.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
             .authorizeHttpRequests(auth->auth
                 .requestMatchers("/", "/index.html", "/assets/**", "/favicon.svg", "/api/config", "/api/auth/csrf", "/error").permitAll()
@@ -38,7 +39,8 @@ public class SecurityConfig {
                 .accessDeniedHandler((req,res,e)->{res.setStatus(403);res.setContentType("application/json");res.getWriter().write("{\"message\":\"Access denied or session expired. Refresh and try again.\"}");}))
             .headers(headers->headers.contentSecurityPolicy(csp->csp.policyDirectives(
                 "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
-            .addFilterBefore(new LoginRateLimitFilter(), UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(new LoginRateLimitFilter(), LogoutFilter.class);
+        demoWorkspaces.ifAvailable(store -> http.addFilterAfter(new DemoWorkspaceFilter(store), LogoutFilter.class));
         return http.build();
     }
 }

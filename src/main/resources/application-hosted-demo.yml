@@ -1,0 +1,4 @@
+app:
+  demo: true
+  hosted-demo: true
+  location-max-age-minutes: 10080

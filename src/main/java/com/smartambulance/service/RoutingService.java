@@ -28,7 +28,11 @@ public class RoutingService {
     public RoutingService(RestClient.Builder builder,@Value("${app.tomtom-api-key:}") String key) {
         this(createClient(builder),key);
     }
-    RoutingService(RestClient client,String key) { this.client=client;this.key=key; }
+    RoutingService(RestClient client,String key) {
+        this.client=client;
+        this.key=key.contains("...") || key.contains("…") ? "" : key.strip();
+    }
+    public boolean isConfigured() { return !key.isBlank(); }
     private static RestClient createClient(RestClient.Builder builder) {
         SimpleClientHttpRequestFactory factory=new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000); factory.setReadTimeout(3000);
