@@ -10,6 +10,9 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.context.WebServerInitializedEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -22,10 +25,21 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(WorkflowIntegrationTest.StartupProbe.class)
 class WorkflowIntegrationTest {
+    static class StartupProbe implements ApplicationListener<WebServerInitializedEvent> {
+        boolean accountsReady;
+
+        @Override public void onApplicationEvent(WebServerInitializedEvent event) {
+            JdbcTemplate jdbc=event.getApplicationContext().getBean(JdbcTemplate.class);
+            Long count=jdbc.queryForObject("SELECT COUNT(*) FROM app_user",Long.class);
+            accountsReady=count!=null && count>0;
+        }
+    }
+    @Autowired StartupProbe startup;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
@@ -54,6 +68,9 @@ class WorkflowIntegrationTest {
     }
     private Inputs.Request input() {return new Inputs.Request(UUID.randomUUID().toString(),"Fictional Patient","9999999999","Test pickup","Test notes",Urgency.URGENT,14.9128,79.9927);}
     private EmergencyRequest create() {return dispatch.create(input(),caller);}
+    @Test void initialAccountsAreCommittedBeforeTheServerAcceptsConnections() {
+        assertThat(startup.accountsReady).isTrue();
+    }
     @Test void fullWorkflowReservesBedAndReleasesAmbulance() throws Exception {
         EmergencyRequest r=create();assertThat(r.status).isEqualTo(Status.ASSIGNED);
         assertThat(hospitals.findById(hospital.id).orElseThrow().availableBeds).isEqualTo(1);

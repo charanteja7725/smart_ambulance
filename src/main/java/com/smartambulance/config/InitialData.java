@@ -6,14 +6,14 @@ import com.smartambulance.model.Types.*;
 import com.smartambulance.repository.*;
 import com.smartambulance.service.*;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.CommandLineRunner;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.UUID;
 
 @Component
-public class InitialData implements CommandLineRunner {
+public class InitialData implements SmartInitializingSingleton {
     private final AppUserRepository users;
     private final HospitalRepository hospitals;
     private final AmbulanceRepository ambulances;
@@ -25,7 +25,8 @@ public class InitialData implements CommandLineRunner {
     public InitialData(AppUserRepository users,HospitalRepository hospitals,AmbulanceRepository ambulances,AccountService accounts,DispatchService dispatch) {
         this.users=users;this.hospitals=hospitals;this.ambulances=ambulances;this.accounts=accounts;this.dispatch=dispatch;
     }
-    @Override @Transactional public void run(String... args) {
+    /** Create the first accounts before the web server starts accepting sign-ins. */
+    @Override @Transactional public void afterSingletonsInstantiated() {
         if(users.count()>0) return;
         if(!demo) {
             if(adminEmail.isBlank() || adminPassword.length()<12)
@@ -35,7 +36,7 @@ public class InitialData implements CommandLineRunner {
         Hospital h1=hospital("Kavali Care · Demo","Trunk Road, Kavali (fictional facility)",14.917,79.993,6);
         hospital("Northside Medical · Demo","North Kavali (fictional facility)",14.936,79.986,4);
         hospital("Coastal Health · Demo","East Kavali (fictional facility)",14.900,80.011,2);
-        AppUser admin=account("Dispatch Admin","admin",Role.ADMIN,null);
+        account("Dispatch Admin","admin",Role.ADMIN,null);
         AppUser user=account("Demo User","user",Role.USER,null);
         AppUser driver=account("Arjun · Demo Driver","driver",Role.DRIVER,null);
         AppUser driver2=account("Priya · Demo Driver","driver2",Role.DRIVER,null);
